@@ -1,4 +1,4 @@
-from settings import LIME, YELLOW, BLUE, RESET, RED
+from settings import LIME, YELLOW, BLUE, RESET, RED, SUITS
 import random
 
 def cardName(card):
@@ -32,7 +32,7 @@ def hasLegalCard(hand, top, currentSuit, penaltyFace):
     #Mainly used to check CPU hands each round to know if play is possible or whether to draw 1
     for card in hand: 
         #check every card in yuor hand until one matches
-        if isLegal(card, top, currentSuit, penaltyFace):
+        if canPlay(card, top, currentSuit, penaltyFace):
             #when a match is found, return
             return True
     #otherwise you don't have a playable card in hand
@@ -65,17 +65,35 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
         if startingCard[0] == "2":
             pendingDraw = 2
             penaltyFace = "2"
-        elif startingCard [0] == "Joker":
+        elif startingCard[0] == "Joker":
             pendingDraw == 5
             penaltyFace = "Joker"
-
+        elif startingCard[0] == "4":
+            print("The starting 4 skips the first player!")
+            turn = (turn + direction) % playerCount
+        elif startingCard[0] == "K":
+            direction = -direction
+            if playerCount ==2:
+                print("King acts like a 4 with only 2 players, first player skipped.")
+                turn = (turn + direction) % playerCount
+        elif startingCard == "J":
+            if startingCard[0] == "J":
+                if turn ==0:
+                    print("Starting Jack lets you pick the suit!")
+                    currentSuit = chooseSuitHuman()
+                else:
+                    currentSuit = chooseSuitCPU(hands[turn])
+                    print(f"The starting Jack lets CPU {turn} choose the suit: {currentSuit}")
+    
     print(
     f"Starting card is: {BLUE}{startingCard[0]}{RESET} of "
     f"{RED}{startingCard[1]}{RESET}") #0 is the face and 1 is the suit value
     
     while roundOver == False:
         top = lastPlayed[-1] #tell the program that the last card played (-1) is the card to remember 
-        print(f"\nTop Card: {top[0]} of {top[1]}") #0 is face, 1 is suit
+        print(
+            f"\nTop Card: {BLUE}{top[0]}{RESET} of "
+            f"{RED}{top[1]}{RESET}") #0 is face, 1 is suit
         if turn == 0:
             who = "You"
         else:
@@ -83,6 +101,7 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
 
         cardPlayed = False
         card = None
+        skip = 0 #keep track of how many 
 
         if hasLegalCard(hands[turn], top, currentSuit, penaltyFace) == False:
             #nobody can stack, so this player draws what has accumulated
