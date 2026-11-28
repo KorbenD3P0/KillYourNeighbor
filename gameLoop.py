@@ -104,7 +104,7 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
             pendingDraw = 2
             penaltyFace = "2"
         elif startingCard[0] == "Joker":
-            pendingDraw == 5
+            pendingDraw = 5
             penaltyFace = "Joker"
         elif startingCard[0] == "4":
             print("The starting 4 skips the first player!")
@@ -147,7 +147,8 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
                 howMany = pendingDraw
             else:
                 howMany = 1
-            print(f"{who} can't play anything and draws {howMany} card(s).")
+            input(f"{who} can't play anything and draws {howMany} card(s).\nPress 'Enter'")
+            #use an input to make player 
             for d in range(howMany):
                 drawCard(hands[turn], deck, lastPlayed)
             #drawing clears the penalty and ends the turn
@@ -182,7 +183,7 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
             cardPlayed = True
         else:
             for i in range(len(hands[turn])):
-                if cardPlayed == False and isLegal(hands[turn][i], top, currentSuit, penaltyFace):
+                if cardPlayed == False and canPlay(hands[turn][i], top, currentSuit, penaltyFace):
                     card = hands[turn].pop(i)
                     cardPlayed = True
 
@@ -191,6 +192,8 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
             if card[0] != "Joker":
                 currentSuit = card[1]
             print(f"{who} played {cardName(card)}. Cards left: {len(hands[turn])}")
+            
+            
             if len(hands[turn]) == 0:
                 roundOver = True
 
