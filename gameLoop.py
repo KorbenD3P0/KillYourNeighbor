@@ -12,7 +12,7 @@ def displayHand(hand):
     #for each individual card h/hand from beginning to end, in order, from data source 'hand'
         print(f" {h + 1}. {cardName(hand[h])}")
 
-def isLegal(card, top, currentSuit):
+def isLegal(card, top, currentSuit, penaltyFace):
     #check if the card beign played is legal
     if card[0] == "J" or card[0] == "Joker":
         #card[0] is the 'face' part of the card, not the player
@@ -20,19 +20,19 @@ def isLegal(card, top, currentSuit):
     if card [1] == currentSuit or card [0] == top[0]:
         #card[1] is the suit, top[0] is the last face played, since a match is legal
         return True
-    return False#If no matches, not a legal card/PageLayout:
+    return False #If no matches, not a legal card/PageLayout:
 
 def canPlay(card, top, currentSuit, penaltyFace):
     #needed a new function to stop asking for a play when there's an active penalty
     if penaltyFace != "":
         return card[0] == penaltyFace #under a penalty, only a matching 2 or Joker
-    return isLegal(card, top, currentSuit)
+    return isLegal(card, top, currentSuit, penaltyFace)
 
-def hasLegalCard(hand, top, currentSuit):
+def hasLegalCard(hand, top, currentSuit, penaltyFace):
     #Mainly used to check CPU hands each round to know if play is possible or whether to draw 1
     for card in hand: 
         #check every card in yuor hand until one matches
-        if isLegal(card, top, currentSuit):
+        if isLegal(card, top, currentSuit, penaltyFace):
             #when a match is found, return
             return True
     #otherwise you don't have a playable card in hand
@@ -125,7 +125,7 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
             cardPlayed = True
         else:
             for i in range(len(hands[turn])):
-                if cardPlayed == False and isLegal(hands[turn][i], top, currentSuit):
+                if cardPlayed == False and isLegal(hands[turn][i], top, currentSuit, penaltyFace):
                     card = hands[turn].pop(i)
                     cardPlayed = True
 
