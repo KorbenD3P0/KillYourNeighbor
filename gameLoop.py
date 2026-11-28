@@ -25,7 +25,7 @@ def isLegal(card, top, currentSuit):
 def canPlay(card, top, currentSuit, penaltyFace):
     #needed a new function to stop asking for a play when there's an active penalty
     if penaltyFace != "":
-        return card[0]
+        return card[0] == penaltyFace #under a penalty, only a matching 2 or Joker
     return isLegal(card, top, currentSuit)
 
 def hasLegalCard(hand, top, currentSuit):
@@ -38,10 +38,18 @@ def hasLegalCard(hand, top, currentSuit):
     #otherwise you don't have a playable card in hand
     return False
 
-def drawCard(hand, deck):
-    position = random.randint(0, len(deck) -1)
-    #Draw a random card from a random place in the deck, and remove it (-1)
-    hand.append(deck.pop(position))
+def drawCard(hand, deck, lastPlayed):
+    #lastPlayed comes in so an empty deck can be refilled from the pile
+    if len(deck) == 0:
+        print("The deck is empty! Shuffling the played cards back in...")
+        topCard = lastPlayed.pop() #Keep the top card showing
+        while len(lastPlayed) > 0: 
+            deck.append(lastPlayed.pop())
+        lastPlayed.append(topCard)
+    if len(deck) > 0:
+        position = random.randint(0, len(deck) -1)
+        #Draw a random card from a random place in the deck, and remove it (-1)
+        hand.append(deck.pop(position))
 
 def runGame(hands, deck, startingCard, cpuCount, startEffects):
     playerCount = cpuCount + 1
@@ -52,10 +60,11 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
     roundOver = False                 # tracks the game status
     pendingDraw = 0                   # keep track of penalty card count
     penaltyFace = ""                  # keep track of penalty card type
-    
+
     print(
     f"Starting card is: {BLUE}{startingCard[0]}{RESET} of "
     f"{RED}{startingCard[1]}{RESET}") #0 is the face and 1 is the suit value
+    
     while roundOver == False:
         top = lastPlayed[-1] #tell the program that the last card played (-1) is the card to remember 
         print(f"\nTop Card: {top[0]} of {top[1]}") #0 is face, 1 is suit
