@@ -13,14 +13,16 @@ def displayHand(hand):
         print(f" {h + 1}. {cardName(hand[h])}")
 
 def isLegal(card, top, currentSuit, penaltyFace):
-    #check if the card beign played is legal
+    if currentSuit == "none":
+        #if a game starts with a Joker, no suit is assigned
+        return True
     if card[0] == "J" or card[0] == "Joker":
         #card[0] is the 'face' part of the card, not the player
         return True
     if card [1] == currentSuit or card [0] == top[0]:
         #card[1] is the suit, top[0] is the last face played, since a match is legal
         return True
-    return False #If no matches, not a legal card/PageLayout:
+    return False #If no matches, not a legal card/play
 
 def canPlay(card, top, currentSuit, penaltyFace):
     #needed a new function to stop asking for a play when there's an active penalty
@@ -50,6 +52,42 @@ def drawCard(hand, deck, lastPlayed):
         position = random.randint(0, len(deck) -1)
         #Draw a random card from a random place in the deck, and remove it (-1)
         hand.append(deck.pop(position))
+
+def chooseSuitCPU(hand):
+    #CPU should pick the suit it holds the most of
+    bestSuit = ""
+    bestCount = 0
+    #create variables to hold suit and count data
+    for suit in SUITS:
+        count = 0
+        for card in hand:
+            if card[1] == suit:
+                count = count +1
+                #iterate through every card and count suits
+        if count > bestCount:
+            bestCount = count
+            bestSuit = suit
+    if bestSuit == "":
+        #if all they hold is a Joker, there's no suit to assign
+        bestSuit = SUITS[random.randint(0, len(SUITS) - 1)]
+    return bestSuit
+
+def chooseSuitHuman():
+    #like the card pick, numbered list validated wiht a flag
+    for s in range(len(SUITS)):
+        print(f" {s + 1}. {SUITS[s]}")
+    picked = 0
+    validPick = False
+    while validPick == False:
+        try:
+            picked = int(input("Which suit do you choose? "))
+            if picked < 1 or picked > len(SUITS):
+                print(f"Pick a number from 1 to {len(SUITS)}")
+            else:
+                validPick = True
+        except ValueError:
+            print("Enter the unmber next to the suit.")
+    return SUITS[picked - 1]
 
 def runGame(hands, deck, startingCard, cpuCount, startEffects):
     playerCount = cpuCount + 1
