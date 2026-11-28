@@ -84,12 +84,23 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
         cardPlayed = False
         card = None
 
-        if hasLegalCard(hands[turn], top, currentSuit) == False:
-            print(f"{who} can't play anything and draws a card.")
-            drawCard(hands[turn], deck)
-            #This block runs a check for a legal card in the currently playing hand each round
+        if hasLegalCard(hands[turn], top, currentSuit, penaltyFace) == False:
+            #nobody can stack, so this player draws what has accumulated
+            if pendingDraw >0:
+                howMany = pendingDraw
+            else:
+                howMany = 1
+            print(f"{who} can't play anything and draws {howMany} card(s).")
+            for d in range(howMany):
+                drawCard(hands[turn], deck, lastPlayed)
+            #drawing clears the penalty and ends the turn
+            pendingDraw = 0
+            penaltyFace = ""
 
+        #This block runs a check for a legal card in the currently playing hand each round
         elif turn == 0:
+            if pendingDraw > 0: 
+                print(f"{pendingDraw} cards are owed! Play a {penaltyFace} to stack, or draw {pendingDraw}.")
             print("Your turn. Your hand: ")
             displayHand(hands[0])
             chosen = 0
@@ -100,8 +111,11 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
                     if chosen < 1 or chosen > len(hands[0]):
                         print(f"Pick a number from 1 to {len(hands[0])}")
                         #The print needs to know to pick from the amount of hands that exist
-                    elif isLegal(hands[0][chosen - 1], top, currentSuit) == False:
-                        print(f"{cardName(hands[0][chosen - 1])} can't go on {cardName(top)}.")
+                    elif canPlay(hands[0][chosen - 1], top, currentSuit, penaltyFace) == False:
+                        if penaltyFace != "":
+                            print(f"{pendingDraw} cards are owed! Only a {penaltyFace} can stack on a {penaltyFace}")
+                        else:
+                            print(f"{cardName(hands[0][chosen - 1])} can't go on {cardName(top)}.")
                         #The print statement needs to update to whatever card was played
                     else:
                         validPlay = True
