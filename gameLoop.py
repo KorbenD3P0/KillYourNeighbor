@@ -1,4 +1,4 @@
-from settings import LIME, YELLOW, BLUE, RESET
+from settings import LIME, YELLOW, BLUE, RESET, RED
 import random
 
 def cardName(card):
@@ -50,8 +50,12 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
     turn = random.randint(0, cpuCount)    # 0 is player, 1 and up are CPUs
     direction = 1                     # a King will flip this to -1
     roundOver = False                 # tracks the game status
-
-    print(f"Starting card is: {startingCard[0]} of {startingCard[1]}") #0 is the face and 1 is the suit value
+    pendingDraw = 0                   # keep track of penalty card count
+    penaltyFace = ""                  # keep track of penalty card type
+    
+    print(
+    f"Starting card is: {BLUE}{startingCard[0]}{RESET} of "
+    f"{RED}{startingCard[1]}{RESET}") #0 is the face and 1 is the suit value
     while roundOver == False:
         top = lastPlayed[-1] #tell the program that the last card played (-1) is the card to remember 
         print(f"\nTop Card: {top[0]} of {top[1]}") #0 is face, 1 is suit
