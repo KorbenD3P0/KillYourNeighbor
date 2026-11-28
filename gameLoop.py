@@ -61,6 +61,14 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
     pendingDraw = 0                   # keep track of penalty card count
     penaltyFace = ""                  # keep track of penalty card type
 
+    if startEffects == "y":     #if effects active, a 2 or Joker is valid if first card
+        if startingCard[0] == "2":
+            pendingDraw = 2
+            penaltyFace = "2"
+        elif startingCard [0] == "Joker":
+            pendingDraw == 5
+            penaltyFace = "Joker"
+
     print(
     f"Starting card is: {BLUE}{startingCard[0]}{RESET} of "
     f"{RED}{startingCard[1]}{RESET}") #0 is the face and 1 is the suit value
