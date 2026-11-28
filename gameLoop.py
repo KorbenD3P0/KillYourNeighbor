@@ -30,11 +30,13 @@ def canPlay(card, top, currentSuit, penaltyFace):
 
 def hasLegalCard(hand, top, currentSuit):
     #Mainly used to check CPU hands each round to know if play is possible or whether to draw 1
-    found = False
     for card in hand: 
+        #check every card in yuor hand until one matches
         if isLegal(card, top, currentSuit):
-            found = True
-        return found
+            #when a match is found, return
+            return True
+    #otherwise you don't have a playable card in hand
+    return False
 
 def drawCard(hand, deck):
     position = random.randint(0, len(deck) -1)

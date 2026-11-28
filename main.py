@@ -3,7 +3,7 @@ from settings import LIME, RED, GREEN, YELLOW, RESET, BLUE, HAND_SIZE, CARDS_PER
 from dealDeck import createGame #Import the main function creating the game components
 from gameLoop import runGame #Import the main function running the game loop
 
-print(LIME+"Welcome to Kill Your Neighbor! "+RESET+"I'll be teaching you a card game and how to write some python code today.\n")
+print(LIME+"Welcome to Kill Your Neighbor! "+RESET+"I'll be teaching you a card game and some basic python code.\n")
 input(f"Press {RED}enter{RESET} to continue...\n")
 print(f"These messages are displayed via the {YELLOW}'print'{RESET}, function, like {YELLOW}print{RESET}(\"Hello, World!\")\n")
 input(f"Press {YELLOW}enter{RESET} to continue...\n")
