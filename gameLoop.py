@@ -8,9 +8,12 @@ def cardName(card):
     return card[0] + " of "+ card[1]
 
 def displayHand(hand):
-    for h in range(len(hand)):
-    #for each individual card h/hand from beginning to end, in order, from data source 'hand'
-        print(f" {h + 1}. {cardName(hand[h])}")
+    for h, card in enumerate(hand):
+        if card[0] == "Joker":
+            print(f" {h + 1}. {BLUE}Joker{RESET}")
+            #for each individual card h/hand from beginning to end, in order, from data source 'hand'
+        else:
+            print(f" {h + 1}. {BLUE}{card[0]}{RESET} of {RED}{card[1]}{RESET}")
 
 def isLegal(card, top, currentSuit, penaltyFace):
     if currentSuit == "none":
@@ -86,7 +89,7 @@ def chooseSuitHuman():
             else:
                 validPick = True
         except ValueError:
-            print("Enter the unmber next to the suit.")
+            print("Enter the number next to the suit.")
     return SUITS[picked - 1]
 
 def runGame(hands, deck, startingCard, cpuCount, startEffects):
@@ -129,9 +132,7 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
     
     while roundOver == False:
         top = lastPlayed[-1] #tell the program that the last card played (-1) is the card to remember 
-        print(
-            f"\nTop Card: {BLUE}{top[0]}{RESET} of "
-            f"{RED}{top[1]}{RESET}") #0 is face, 1 is suit
+        print(f"\nTop Card: {BLUE}{cardName(top)}{RESET} (suit to match: {RED}{currentSuit}{RESET})")
         if turn == 0:
             who = "You"
         else:
@@ -189,11 +190,32 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
 
         if cardPlayed: 
             lastPlayed.append(card)
+            #recycle startingCard logic here
             if card[0] != "Joker":
                 currentSuit = card[1]
+            if card[0] == "2":
+                pendingDraw = pendingDraw + 2
+                penaltyFace = "2"
+            elif card[0] == "Joker":
+                pendingDraw = 5
+                penaltyFace = "Joker"            
             print(f"{who} played {cardName(card)}. Cards left: {len(hands[turn])}")
             
-            
+            if pendingDraw > 0:
+                print(f"{pendingDraw} cards are now owed. The next player must stack a {penaltyFace} or draw {pendingDraw}.")
+            if card[0] == "4":
+                skip = 1
+                print("A 4 means the next player is skipped!")
+            elif card[0] == "K":
+                direction =-direction
+                print("A King! The direction of play reverses!")
+            elif card [0] == "J" and len(hands[turn]) > 0:
+                if turn == 0:
+                    currentSuit = chooseSuitHuman()
+                else:
+                    currentSuit = chooseSuitCPU(hands[turn])
+                print(f"{who} changed the suit to {currentSuit}")
+
             if len(hands[turn]) == 0:
                 roundOver = True
 
