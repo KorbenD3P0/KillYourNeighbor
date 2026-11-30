@@ -112,10 +112,10 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
 
     if startEffects == "y":     #if effects active, a 2 or Joker is valid if first card
         if startingCard[0] == "2":
-            pendingDraw = 2
+            pendingDraw = +2
             penaltyFace = "2"
         elif startingCard[0] == "Joker":
-            pendingDraw = 5
+            pendingDraw = +5
             penaltyFace = "Joker"
         elif startingCard[0] == "4":
             print("The starting 4 skips the first player!")
@@ -213,7 +213,7 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
                 pendingDraw = pendingDraw + 2
                 penaltyFace = "2"
             elif card[0] == "Joker":
-                pendingDraw = 5
+                pendingDraw = + 5
                 penaltyFace = "Joker"            
             print(f"{who} played {cardName(card)}. Cards left: {len(hands[turn])}")
             
@@ -236,7 +236,7 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
                 roundOver = True
 
         if roundOver == False:
-            turn = (turn + direction) % playerCount
+            turn = (turn + direction * (1 + skip)) % playerCount
 
     print(f"\nROUND OVER! {who} ran out of cards.")
     return turn #keep track of who went out
