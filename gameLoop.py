@@ -11,9 +11,17 @@ def displayHand(hand):
     for h, card in enumerate(hand):
         if card[0] == "Joker":
             print(f" {h + 1}. {BLUE}Joker{RESET}")
-            #for each individual card h/hand from beginning to end, in order, from data source 'hand'
         else:
-            print(f" {h + 1}. {BLUE}{card[0]}{RESET} of {RED}{card[1]}{RESET}")
+            print(
+                f" {h + 1}. {BLUE}{card[0]}{RESET} of "
+                f"{suitColor(card[1])}{card[1]}{RESET}"
+            )
+            #for each individual card h/hand from beginning to end, in order, from data source 'hand'
+
+def suitColor(suit):
+    if suit in ("Hearts", "Diamonds"):
+        return RED
+    return LIME  
 
 def isLegal(card, top, currentSuit, penaltyFace):
     if currentSuit == "none":
@@ -132,7 +140,15 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
     
     while roundOver == False:
         top = lastPlayed[-1] #tell the program that the last card played (-1) is the card to remember 
-        print(f"\nTop Card: {BLUE}{cardName(top)}{RESET} (suit to match: {RED}{currentSuit}{RESET})")
+        if top[0] == "Joker":
+            topDisplay = f"{BLUE}Joker{RESET}"
+        else:
+            topDisplay = (
+                f"{BLUE}{top[0]}{RESET} of "
+                f"{suitColor(top[1])}{top[1]}{RESET}"
+            )
+
+        print(f"\nTop Card: {topDisplay}")
         if turn == 0:
             who = "You"
         else:
@@ -223,3 +239,4 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
             turn = (turn + direction) % playerCount
 
     print(f"\nROUND OVER! {who} ran out of cards.")
+    return turn #keep track of who went out
