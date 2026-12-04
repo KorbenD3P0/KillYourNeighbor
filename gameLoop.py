@@ -125,19 +125,23 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
             if playerCount ==2:
                 print("King acts like a 4 with only 2 players, first player skipped.")
                 turn = (turn + direction) % playerCount
-        elif startingCard == "J":
-            if startingCard[0] == "J":
-                if turn ==0:
-                    print("Starting Jack lets you pick the suit!")
-                    currentSuit = chooseSuitHuman()
-                else:
-                    currentSuit = chooseSuitCPU(hands[turn])
-                    print(f"The starting Jack lets CPU {turn} choose the suit: {currentSuit}")
+        elif startingCard[0] == "J":
+            if turn == 0:
+                print("Starting Jack lets you pick the suit!")
+                currentSuit = chooseSuitHuman()
+            else:
+                currentSuit = chooseSuitCPU(hands[turn])
+                print(f"The starting Jack lets CPU {turn} choose the suit: {currentSuit}")
     
-    print(
-    f"Starting card is: {BLUE}{startingCard[0]}{RESET} of "
-    f"{RED}{startingCard[1]}{RESET}") #0 is the face and 1 is the suit value
-    
+    if startingCard[0] == "Joker":
+        startingDisplay = f"{BLUE}Joker{RESET}"
+    else:
+        startingDisplay = (
+            f"{BLUE}{startingCard[0]}{RESET} of "
+            f"{suitColor(startingCard[1])}{startingCard[1]}{RESET}"
+    )
+
+    print(f"Starting card is: {startingDisplay}")
     while roundOver == False:
         top = lastPlayed[-1] #tell the program that the last card played (-1) is the card to remember 
         if top[0] == "Joker":

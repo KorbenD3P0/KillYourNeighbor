@@ -56,4 +56,5 @@ def main():
     runGame(hands, deck, starting_card, cpuCount, startEffects)
 
 if __name__ == "__main__":
+
     main()

@@ -5,7 +5,14 @@ from settings import SUITS, FACES, HAND_SIZE, RED, YELLOW, RESET, LIME, BLUE
 def buildDeck(numDecks):
     deck = []   #create a variable to save the end result into memory
     input("\nNow, a set of '"+ YELLOW+"for loops"+RESET+"' build the deck. A "+ YELLOW+"loop"+RESET+" repeats the indented lines under it, once per item, so it will assign every face (2, 3, ..J, Q, K..) to every suit (spades, clubs, hearts or diamonds) in each pool once for each of the decks you just chose to use.\nPress "+BLUE+"enter"+RESET+" to see an example.\n")
-    print(YELLOW+"for d in range(numDecks)"+RESET+":\n#for the number of 'd for decks' you just selected\n    "+YELLOW+"for suit in SUITS"+RESET+":\n    #for each suit in the SUITS constant, it will be assigned a-\n        "+YELLOW+"for face in FACES"+RESET+":\n        #for each face in the FACES constant, bolt it to each available suit")
+    print(
+        f"{YELLOW}for d in range({numDecks}){RESET}:\n"
+        f"#for the {numDecks} 'd for decks' you just selected\n"
+        f"     "+YELLOW+"for suit in SUITS"+RESET+":\n"    
+        f"     #for each suit in the SUITS constant, it will be assigned a-\n"
+        f"                "+YELLOW+"for face in FACES"+RESET+":\n"
+        f"                 #for each face in the FACES constant, bolt it to each available suit\n"
+                            )
     input(f"Press {LIME}enter{RESET} to continue...\n")
     for d in range(numDecks):
         #check against the number of decks the player selects
