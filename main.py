@@ -14,10 +14,10 @@ print(f"A {BLUE}'constant'{RESET} is a (usually capitalized) value defined once 
 input(f"{GREEN}...{RESET}\n")
 print(f"Hand size ({BLUE}7 per player{RESET}) and the losing score ({BLUE}{LOSING_SCORE}{RESET}) are also both defined as {BLUE}constants{RESET}.")
 
-def playerName(player):
-    if player == 0:
-        return "You"
-    return f"CPU {player}"
+def playerName(player, humanCount):
+    if player < humanCount:
+        return f"Player {player + 1}"
+    return f"CPU {player - humanCount + 1}"
 
 def getSetup():
     #Begin the process by assigning vital variables
@@ -37,12 +37,24 @@ def getSetup():
     print(f"That question was asked inside of an {YELLOW}'input'{RESET} function, used to collect data from users. That {numDecks} is being assigned to a {BLUE}'variable'{RESET} called {BLUE}'numDecks'{RESET}, and referencing it in the program is how I can correctly say every time you play that you chose {BLUE}{numDecks}{RESET} deck(s)!\n")
     #moved the print statement to outside of the loop so that it only shows once a valid entry has been received
 
+    humanCount = 0
+    validInput = False
+    while validInput == False:
+        try:
+            humanCount = int(input(YELLOW+"How many human players? "+RESET))
+            if humanCount >= 1:
+                validInput = True
+            else:
+                print("You need at least 1 human player!")
+        except ValueError:
+            print("Invalid response! Try entering numbers.")
+    print(f"You chose {BLUE}{humanCount}{RESET} human player(s).\n")
+
     cpuCount = 0
     validInput = False
     while validInput == False:
         try:
             cpuCount = int(input(YELLOW+"How many CPU friends are we playing with? "+RESET))
-            #Each new CPU is a new value in 'hands' that is defined later
             if cpuCount >= 1:
                 validInput = True
             else:
@@ -56,34 +68,39 @@ def getSetup():
     #This decides if things like 2's, jokers, or other active cards take effect on the first play    
 
     #The below is a check for when players try to deal for more players than decks allow
-    cardsNeeded = (cpuCount +1) * HAND_SIZE + 1# Every active hand, plus the starting card
+    playerCount = humanCount + cpuCount
+    cardsNeeded = playerCount * HAND_SIZE + 1 # Every active hand, plus the starting card
     chosenDecks = numDecks
     while numDecks * CARDS_PER_DECK < cardsNeeded:
         numDecks = numDecks + 1
     if numDecks > chosenDecks:
-        print(f"{chosenDecks} deck(s) only has {chosenDecks * CARDS_PER_DECK} cards, but seven cards for {cpuCount + 1} needs {cardsNeeded}. Added decks to accommodate, so now using {numDecks}.")
-    return numDecks, cpuCount, startEffects
+        print(f"{chosenDecks} deck(s) only has {chosenDecks * CARDS_PER_DECK} cards, but seven cards for {playerCount} players needs {cardsNeeded}. Added decks to accommodate, so now using {numDecks}.")
+    return numDecks, humanCount, cpuCount, startEffects
 
 def main():
     while True:
-        numDecks, cpuCount, startEffects = getSetup()
-        wins = [0] * (cpuCount + 1)
-        totals = [0] * (cpuCount + 1)
+        numDecks, humanCount, cpuCount, startEffects = getSetup()
+        playerCount = humanCount + cpuCount
+        wins = [0] * playerCount
+        totals = [0] * playerCount
 
         while True:
-            hands, deck, starting_card = createGame(numDecks, cpuCount)
-            round_winner = runGame(hands, deck, starting_card, cpuCount, startEffects)
+            hands, deck, starting_card = createGame(numDecks, humanCount, cpuCount)
+            round_winner = runGame(
+                hands, deck, starting_card, humanCount, cpuCount, startEffects
+            )
             wins[round_winner] += 1
 
             round_points = [scoreHand(hand) for hand in hands]
             for player, points in enumerate(round_points):
                 totals[player] += points
 
-            print(f"\n{playerName(round_winner)} won the round.")
+            print(f"\n{playerName(round_winner, humanCount)} won the round.")
             print("Scoreboard:")
-            for player in range(cpuCount + 1):
+            for player in range(playerCount):
                 print(
-                    f"  {playerName(player)}: {round_points[player]} points this round, "
+                    f"  {playerName(player, humanCount)}: "
+                    f"{round_points[player]} points this round, "
                     f"{totals[player]} total points, {wins[player]} round wins"
                 )
 
@@ -98,8 +115,12 @@ def main():
                     player for player, total in enumerate(totals)
                     if total == lowest_total
                 ]
-                names = ", ".join(playerName(player) for player in losing_players)
-                winners = ", ".join(playerName(player) for player in match_winners)
+                names = ", ".join(
+                    playerName(player, humanCount) for player in losing_players
+                )
+                winners = ", ".join(
+                    playerName(player, humanCount) for player in match_winners
+                )
                 print(f"\nMatch over. {names} reached {LOSING_SCORE} points and lost.")
                 print(f"{winners} won with the lowest total: {lowest_total}.")
 

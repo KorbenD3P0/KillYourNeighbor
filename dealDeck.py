@@ -44,7 +44,7 @@ def dealHands(deck, hands):
             position = random.randint(0, len(deck) -1)  #picks a random card from what's left until HAND_SIZE is no longer greater
             card = deck.pop(position)   #removes the card from the deck as 'card'
             hand.append(card)   #puts it in player's hand
-    print("The CPU players have been dealt their cards.\n")
+    print("All players have been dealt their cards.\n")
     #dealHands doesn't return anything because it's just manupilating data, not creating it
 
 def flipStartingCard(deck):
@@ -54,9 +54,9 @@ def flipStartingCard(deck):
     return deck.pop(position)
     #buildDeck, makeHands and flipStartingCard create something, so they return something
 
-def createGame(numDecks, cpuCount):
+def createGame(numDecks, humanCount, cpuCount):
     deck = buildDeck(numDecks)
-    hands = makeHands(cpuCount + 1)
+    hands = makeHands(humanCount + cpuCount)
     dealHands(deck, hands)
     startingCard = flipStartingCard(deck)
     return hands, deck, startingCard

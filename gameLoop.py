@@ -100,11 +100,11 @@ def chooseSuitHuman():
             print("Enter the number next to the suit.")
     return SUITS[picked - 1]
 
-def runGame(hands, deck, startingCard, cpuCount, startEffects):
-    playerCount = cpuCount + 1
+def runGame(hands, deck, startingCard, humanCount, cpuCount, startEffects):
+    playerCount = humanCount + cpuCount
     lastPlayed = [startingCard]       # the pile; the top card is lastPlayed[-1]
     currentSuit = startingCard[1]     # the suit a play must match (a Jack will change it)
-    turn = random.randint(0, cpuCount)    # 0 is player, 1 and up are CPUs
+    turn = random.randrange(playerCount)
     direction = 1                     # a King will flip this to -1
     roundOver = False                 # tracks the game status
     pendingDraw = 0                   # keep track of penalty card count
@@ -126,12 +126,15 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
                 print("King acts like a 4 with only 2 players, first player skipped.")
                 turn = (turn + direction) % playerCount
         elif startingCard[0] == "J":
-            if turn == 0:
-                print("Starting Jack lets you pick the suit!")
+            if turn < humanCount:
+                print(f"Starting Jack lets Player {turn + 1} pick the suit!")
+                if humanCount > 1:
+                    input(f"Pass the device to Player {turn + 1} and press Enter.")
                 currentSuit = chooseSuitHuman()
             else:
                 currentSuit = chooseSuitCPU(hands[turn])
-                print(f"The starting Jack lets CPU {turn} choose the suit: {currentSuit}")
+                cpuNumber = turn - humanCount + 1
+                print(f"The starting Jack lets CPU {cpuNumber} choose the suit: {currentSuit}")
     
     if startingCard[0] == "Joker":
         startingDisplay = f"{BLUE}Joker{RESET}"
@@ -163,10 +166,10 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
                 )
 
         print(f"\nTop Card: {topDisplay}")
-        if turn == 0:
-            who = "You"
+        if turn < humanCount:
+            who = f"Player {turn + 1}"
         else:
-            who= f"CPU {turn}"
+            who = f"CPU {turn - humanCount + 1}"
 
         cardPlayed = False
         card = None
@@ -187,30 +190,32 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
             penaltyFace = ""
 
         #This block runs a check for a legal card in the currently playing hand each round
-        elif turn == 0:
+        elif turn < humanCount:
             if pendingDraw > 0: 
                 print(f"{pendingDraw} cards are owed! Play a {penaltyFace} to stack, or draw {pendingDraw}.")
-            print("Your turn. Your hand: ")
-            displayHand(hands[0])
+            if humanCount > 1:
+                input(f"Pass the device to {who} and press Enter to view your hand.")
+            print(f"{who}'s turn. Your hand: ")
+            displayHand(hands[turn])
             chosen = 0
             validPlay = False
             while validPlay == False:
                 try:
                     chosen = int(input("Which card number do you want to play? "))
-                    if chosen < 1 or chosen > len(hands[0]):
-                        print(f"Pick a number from 1 to {len(hands[0])}")
+                    if chosen < 1 or chosen > len(hands[turn]):
+                        print(f"Pick a number from 1 to {len(hands[turn])}")
                         #The print needs to know to pick from the amount of hands that exist
-                    elif canPlay(hands[0][chosen - 1], top, currentSuit, penaltyFace) == False:
+                    elif canPlay(hands[turn][chosen - 1], top, currentSuit, penaltyFace) == False:
                         if penaltyFace != "":
                             print(f"{pendingDraw} cards are owed! Only a {penaltyFace} can stack on a {penaltyFace}")
                         else:
-                            print(f"{cardName(hands[0][chosen - 1])} can't go on {cardName(top)}.")
+                            print(f"{cardName(hands[turn][chosen - 1])} can't go on {cardName(top)}.")
                         #The print statement needs to update to whatever card was played
                     else:
                         validPlay = True
                 except ValueError:
                     print("Enter the number to the next card.")
-            card = hands[0].pop(chosen - 1)
+            card = hands[turn].pop(chosen - 1)
             cardPlayed = True
         else:
             for i in range(len(hands[turn])):
@@ -240,7 +245,7 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
                 direction =-direction
                 print("A King! The direction of play reverses!")
             elif card [0] == "J" and len(hands[turn]) > 0:
-                if turn == 0:
+                if turn < humanCount:
                     currentSuit = chooseSuitHuman()
                 else:
                     currentSuit = chooseSuitCPU(hands[turn])
