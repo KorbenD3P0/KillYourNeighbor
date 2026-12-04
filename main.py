@@ -1,19 +1,29 @@
 #Deb confirmed that a main.py is necessary
-from settings import LIME, RED, GREEN, YELLOW, RESET, BLUE, HAND_SIZE, CARDS_PER_DECK #Importing colors from settings to display text correctly
+from settings import (
+    LIME, RED, GREEN, YELLOW, RESET, BLUE, HAND_SIZE, CARDS_PER_DECK,
+    LOSING_SCORE, scoreHand,
+)
 from dealDeck import createGame #Import the main function creating the game components
 from gameLoop import runGame #Import the main function running the game loop
 
-print(LIME+"Welcome to Kill Your Neighbor! "+RESET+"I'll be teaching you a card game and some basic python code.\n")
+print(LIME+"\nWelcome to Kill Your Neighbor! "+RESET+"I'll be teaching you a card game and some basic python code.")
 input(f"Press {RED}enter{RESET} to continue...\n")
-print(f"These messages are displayed via the {YELLOW}'print'{RESET}, function, like {YELLOW}print{RESET}(\"Hello, World!\")\n")
+print(f"These messages are displayed via the {YELLOW}'print'{RESET}, function, like {YELLOW}print{RESET}(\"Hello, World!\")")
 input(f"Press {YELLOW}enter{RESET} to continue...\n")
-print(f"A {BLUE}'constant'{RESET} is a (usually capitalized) value defined once at the top that the program never changes, like suits and faces.\nExample: "+BLUE+"SUITS = [\"Hearts\", \"Diamonds\", \"Clubs\", \"Spades\"]\n"+RESET)
-input(f"Press {GREEN}enter{RESET} to continue...\n")
-print("Hand size ("+BLUE+"7 per player"+RESET+") and the losing score ("+BLUE+"currently 100"+RESET+") are also both defined as "+BLUE+"constants"+RESET+".\n")
-def main():
+print(f"A {BLUE}'constant'{RESET} is a (usually capitalized) value defined once at the top that the program never changes, like suits and faces.\nExample: "+BLUE+"SUITS = [\"Hearts\", \"Diamonds\", \"Clubs\", \"Spades\"]"+RESET)
+input(f"{GREEN}...{RESET}\n")
+print(f"Hand size ({BLUE}7 per player{RESET}) and the losing score ({BLUE}{LOSING_SCORE}{RESET}) are also both defined as {BLUE}constants{RESET}.")
+
+def playerName(player):
+    if player == 0:
+        return "You"
+    return f"CPU {player}"
+
+def getSetup():
     #Begin the process by assigning vital variables
     numDecks = 0
     validInput = False
+
     while validInput == False:
         try:
             numDecks = int(input(YELLOW+"How many decks are we using today? "+RESET)) 
@@ -52,9 +62,66 @@ def main():
         numDecks = numDecks + 1
     if numDecks > chosenDecks:
         print(f"{chosenDecks} deck(s) only has {chosenDecks * CARDS_PER_DECK} cards, but seven cards for {cpuCount + 1} needs {cardsNeeded}. Added decks to accommodate, so now using {numDecks}.")
-    hands, deck, starting_card = createGame(numDecks, cpuCount)
-    runGame(hands, deck, starting_card, cpuCount, startEffects)
+    return numDecks, cpuCount, startEffects
+
+def main():
+    while True:
+        numDecks, cpuCount, startEffects = getSetup()
+        wins = [0] * (cpuCount + 1)
+        totals = [0] * (cpuCount + 1)
+
+        while True:
+            hands, deck, starting_card = createGame(numDecks, cpuCount)
+            round_winner = runGame(hands, deck, starting_card, cpuCount, startEffects)
+            wins[round_winner] += 1
+
+            round_points = [scoreHand(hand) for hand in hands]
+            for player, points in enumerate(round_points):
+                totals[player] += points
+
+            print(f"\n{playerName(round_winner)} won the round.")
+            print("Scoreboard:")
+            for player in range(cpuCount + 1):
+                print(
+                    f"  {playerName(player)}: {round_points[player]} points this round, "
+                    f"{totals[player]} total points, {wins[player]} round wins"
+                )
+
+            losing_players = [
+                player for player, total in enumerate(totals)
+                if total >= LOSING_SCORE
+            ]
+            match_over = len(losing_players) > 0
+            if match_over:
+                lowest_total = min(totals)
+                match_winners = [
+                    player for player, total in enumerate(totals)
+                    if total == lowest_total
+                ]
+                names = ", ".join(playerName(player) for player in losing_players)
+                winners = ", ".join(playerName(player) for player in match_winners)
+                print(f"\nMatch over. {names} reached {LOSING_SCORE} points and lost.")
+                print(f"{winners} won with the lowest total: {lowest_total}.")
+
+            if match_over:
+                choices = {"f": "fresh", "q": "quit"}
+                prompt = "Choose: [f]resh game or [q]uit: "
+            else:
+                choices = {"c": "continue", "f": "fresh", "q": "quit"}
+                prompt = "Choose: [c]ontinue with this setup, [f]resh game, or [q]uit: "
+
+            while True:
+                choice = input(prompt).strip().lower()
+                if choice in choices:
+                    action = choices[choice]
+                    break
+                print("Choose one of the listed options.")
+
+            if action == "continue":
+                continue
+            if action == "fresh":
+                break
+            return
 
 if __name__ == "__main__":
-
     main()

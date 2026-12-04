@@ -13,6 +13,15 @@ SUITS = ["Hearts", "Diamonds", "Clubs", "Spades"] #Define the 4 suits
 FACES = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"] #Define all faces
 
 HAND_SIZE = 7 #Starting hands are always 7
-LOSING_SCORE = 100 #Determine what ends the game
+LOSING_SCORE = 300 #Determine what ends the game
 
 CARDS_PER_DECK = len(SUITS) * len(FACES) + 2 #4 suits x 13 faces, plus 2 jokers
+
+CARD_POINTS = {
+    **{str(rank): 5 for rank in range(2, 10)},
+    "10": 10, "J": 10, "Q": 10, "K": 10,
+    "A": 40, "Joker": 50,
+}
+
+def scoreHand(hand):
+    return sum(CARD_POINTS[card[0]] for card in hand)
