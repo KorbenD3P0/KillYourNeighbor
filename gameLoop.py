@@ -157,6 +157,10 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
                 f"{BLUE}{top[0]}{RESET} of "
                 f"{suitColor(top[1])}{top[1]}{RESET}"
             )
+            if currentSuit != top[1]:
+                topDisplay += (
+                    f" ({suitColor(currentSuit)}{currentSuit}{RESET} in play)"
+                )
 
         print(f"\nTop Card: {topDisplay}")
         if turn == 0:
