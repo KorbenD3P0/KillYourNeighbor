@@ -145,12 +145,13 @@ def runGame(hands, deck, startingCard, cpuCount, startEffects):
     while roundOver == False:
         top = lastPlayed[-1] #tell the program that the last card played (-1) is the card to remember 
         if top[0] == "Joker":
-            topDisplay = f"{BLUE}Joker{RESET}"
-        else:
-            topDisplay = (
-                f"{BLUE}{top[0]}{RESET} of "
-                f"{suitColor(top[1])}{top[1]}{RESET}"
-            )
+            if currentSuit == "none":
+                topDisplay = f"{BLUE}Joker{RESET} (no suit in play)"
+            else:
+                topDisplay = (
+                    f"{BLUE}Joker{RESET} "
+                    f"({suitColor(currentSuit)}{currentSuit}{RESET} in play)"
+                )
 
         print(f"\nTop Card: {topDisplay}")
         if turn == 0:
