@@ -1,4 +1,5 @@
 from settings import LIME, YELLOW, BLUE, RESET, RED, SUITS
+from output import input, print
 import random
 
 def cardName(card):

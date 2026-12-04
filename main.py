@@ -5,6 +5,7 @@ from settings import (
 )
 from dealDeck import createGame #Import the main function creating the game components
 from gameLoop import runGame #Import the main function running the game loop
+from output import input, print
 
 print(LIME+"\nWelcome to Kill Your Neighbor! "+RESET+"I'll be teaching you a card game and some basic python code.")
 input(f"Press {RED}enter{RESET} to continue...\n")
@@ -12,7 +13,7 @@ print(f"These messages are displayed via the {YELLOW}'print'{RESET}, function, l
 input(f"Press {YELLOW}enter{RESET} to continue...\n")
 print(f"A {BLUE}'constant'{RESET} is a (usually capitalized) value defined once at the top that the program never changes, like suits and faces.\nExample: "+BLUE+"SUITS = [\"Hearts\", \"Diamonds\", \"Clubs\", \"Spades\"]"+RESET)
 input(f"{GREEN}...{RESET}\n")
-print(f"Hand size ({BLUE}7 per player{RESET}) and the losing score ({BLUE}{LOSING_SCORE}{RESET}) are also both defined as {BLUE}constants{RESET}.")
+print(f"Hand size ({BLUE}7 per player{RESET}) and the losing score ({BLUE}{LOSING_SCORE}{RESET}) are also both defined as {BLUE}constants{RESET}.\n")
 
 def playerName(player, humanCount):
     if player < humanCount:
@@ -34,7 +35,7 @@ def getSetup():
         except ValueError: #A ValueError is used with integers
             print("Invalid response! Try entering numbers.")
         #My family believes more decks = more pissed off neighbors
-    print(f"That question was asked inside of an {YELLOW}'input'{RESET} function, used to collect data from users. That {numDecks} is being assigned to a {BLUE}'variable'{RESET} called {BLUE}'numDecks'{RESET}, and referencing it in the program is how I can correctly say every time you play that you chose {BLUE}{numDecks}{RESET} deck(s)!\n")
+    print(f"\nThat question was asked inside of an {YELLOW}'input'{RESET} function, used to collect data from users. That {numDecks} is being assigned to a {BLUE}'variable'{RESET} called {BLUE}'numDecks'{RESET}, and referencing it in the program is how I can correctly say every time you play that you chose {BLUE}{numDecks}{RESET} deck(s)!\n")
     #moved the print statement to outside of the loop so that it only shows once a valid entry has been received
 
     humanCount = 0
@@ -54,14 +55,14 @@ def getSetup():
     validInput = False
     while validInput == False:
         try:
-            cpuCount = int(input(YELLOW+"How many CPU friends are we playing with? "+RESET))
+            cpuCount = int(input(YELLOW+"How many CPU friends are we playing with? \n"+RESET))
             if cpuCount >= 1:
                 validInput = True
             else:
                 print("You need at least 1 CPU to play against!")
         except ValueError:
             print("Invalid response! Try entering numbers.")
-    print(f"That {YELLOW}'input'{RESET} function was for specifying how many CPU players. That data is being assigned to a {BLUE}'variable'{RESET} called {BLUE}'cpuCount'{RESET}, and I can reference it to let you know that you chose {BLUE}{cpuCount}{RESET} CPUs to play against.\n")
+    print(f"\nThat {YELLOW}'input'{RESET} function was for specifying how many CPU players. That data is being assigned to a {BLUE}'variable'{RESET} called {BLUE}'cpuCount'{RESET}, and I can reference it to let you know that you chose {BLUE}{cpuCount}{RESET} CPUs to play against.\n")
     #moved the print statement to outside of the loop so that it only shows once a valid entry has been received
 
     startEffects = input("Should the starting card trigger its effect? (y/n) ").lower()

@@ -1,5 +1,6 @@
 import random
 from settings import SUITS, FACES, HAND_SIZE, RED, YELLOW, RESET, LIME, BLUE
+from output import input, print
 
 #With the above defined, the components necessary to build a deck are compiled
 def buildDeck(numDecks):
