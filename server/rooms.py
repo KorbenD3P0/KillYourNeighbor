@@ -31,6 +31,7 @@ CUSTOM_CODE_RE = re.compile(r"[A-Z0-9]+(?:-[A-Z0-9]+)*")
 CUSTOM_CODE_MIN, CUSTOM_CODE_MAX = 6, 20     # longer than any random code, so the two can never collide
 NAME_MAX = 16
 LOSING_MIN, LOSING_MAX = 50, 1000          # range a host may pick for the match losing score
+DECKS_MIN, DECKS_MAX = 1, 8                # decks a host may shuffle together (more decks, more penalty cards)
 NOT_OPEN = "No open game with that code (it may be full or already started)."
 
 
@@ -66,6 +67,11 @@ def validate_custom_code(code):
     if not (CUSTOM_CODE_MIN <= len(code) <= CUSTOM_CODE_MAX) or not CUSTOM_CODE_RE.fullmatch(code):
         raise RoomError(f"A custom code is {CUSTOM_CODE_MIN}-{CUSTOM_CODE_MAX} letters or numbers "
                         f"(dashes allowed between them).")
+
+
+def check_decks(value):
+    if not isinstance(value, int) or isinstance(value, bool) or not DECKS_MIN <= value <= DECKS_MAX:
+        raise RoomError(f"The number of decks must be a whole number from {DECKS_MIN} to {DECKS_MAX}.")
 
 
 def check_losing_score(value):
@@ -109,6 +115,7 @@ class Room:
         self.cpus = 0
         self.startEffects = True
         self.losingScore = LOSING_SCORE
+        self.decks = DECKS_MIN
         self.stage = "lobby"        # lobby | round | round_over | match_over
         self.game = None
         self.names = []             # per seat, humans first then CPUs
@@ -243,7 +250,7 @@ class Room:
 
     # ---------------------------------------------------------- lobby actions
 
-    async def configure(self, player, cpus=None, startEffects=None, losingScore=None):
+    async def configure(self, player, cpus=None, startEffects=None, losingScore=None, decks=None):
         async with self.lock:
             self._need_host(player)
             if self.stage != "lobby":
@@ -261,6 +268,9 @@ class Room:
             if losingScore is not None:
                 check_losing_score(losingScore)
                 self.losingScore = losingScore
+            if decks is not None:
+                check_decks(decks)
+                self.decks = decks
             self._touch()
             await self._send_lobby()
 
@@ -370,7 +380,7 @@ class Room:
             self._wake.set()
 
     async def _new_round(self):
-        self.game = new_game(len(self.names), 1, self.startEffects, self.rng)
+        self.game = new_game(len(self.names), self.decks, self.startEffects, self.rng)
         self.stage = "round"
         self.roundNo += 1
         self.roundPoints = None
@@ -449,6 +459,7 @@ class Room:
                         for i, p in enumerate(self.players)],
             "cpus": self.cpus, "startEffects": self.startEffects,
             "losingScore": self.losingScore, "losingMin": LOSING_MIN, "losingMax": LOSING_MAX,
+            "decks": self.decks, "decksMin": DECKS_MIN, "decksMax": DECKS_MAX,
             "minPlayers": MIN_PLAYERS, "maxPlayers": MAX_PLAYERS,
             "you": None if player is None else {"seat": self.players.index(player), "host": player.host},
         }
@@ -473,7 +484,7 @@ class Room:
             "connected": [self.isCpu[s] is False and s in self.humanAt and self.humanAt[s].connected
                           for s in range(len(self.names))],
             "totals": list(self.totals), "wins": list(self.wins), "losingScore": self.losingScore,
-            "startEffects": self.startEffects,
+            "startEffects": self.startEffects, "decks": self.decks,
             "roundPoints": self.roundPoints, "losers": list(self.losers),
             "matchWinners": list(self.matchWinners),
             "events": events,

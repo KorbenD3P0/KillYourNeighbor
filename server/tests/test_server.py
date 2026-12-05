@@ -223,6 +223,36 @@ class Lobby(Base):
             st = await a.recv("state")
             self.assertIs(st["startEffects"], setting)
 
+    async def test_decks_are_host_chosen_validated_and_used(self):
+        a, h = await self.host(cpus=1, decks=3)
+        lob = await a.recv("lobby")
+        while lob["decks"] != 3:
+            lob = await a.recv("lobby")
+        self.assertEqual((lob["decksMin"], lob["decksMax"]), (1, 8))
+        for bad in (0, 9, -1, "2", 2.5, True):
+            await a.send(t="config", decks=bad)
+            self.assertEqual((await a.recv("error"))["t"], "error", bad)
+        await a.send(t="config", decks=2)
+        lob = await a.recv("lobby")
+        while lob["decks"] != 2:
+            lob = await a.recv("lobby")
+        for bad in (0, 9, "x", False):
+            b = await self.bot()
+            await b.send(t="create", name="X", decks=bad)
+            self.assertEqual((await b.recv("hello", "error"))["t"], "error", bad)
+        g, _ = await self.guest(h["code"], "Bea")
+        await g.send(t="config", decks=5)
+        self.assertIn("host", (await g.recv("error"))["msg"])
+        default, _ = await self.host(name="Default")
+        lob = await default.recv("lobby")
+        self.assertEqual(lob["decks"], 1)                      # default is one deck
+        await a.send(t="start")
+        st = await a.recv("state")
+        self.assertEqual(st["decks"], 2)
+        room = next(r for r in self.app["rooms"].values() if r.code == h["code"])
+        total = len(room.game.deck) + sum(len(x) for x in room.game.hands) + len(room.game.pile)
+        self.assertEqual(total, 2 * 54)                        # two full decks (52 cards + 2 jokers each) are in play
+
     async def test_cannot_join_after_start_and_settings_lock(self):
         a, h = await self.host(cpus=1)
         await a.send(t="start")

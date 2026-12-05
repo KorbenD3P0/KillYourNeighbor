@@ -46,7 +46,7 @@ try:
         return c, pg
     cA, A = ctx(390, 844, True)
     A.goto(URL)
-    A.fill("#host-name", "Ann"); A.select_option("#host-cpus", "0")
+    A.fill("#host-name", "Ann"); A.select_option("#host-cpus", "0"); A.select_option("#host-decks", "2")
     check(A.input_value("#host-losing") == "300", "losing score defaults to 300 on the host form")
     A.fill("#host-losing", "60")
     A.click("#host-form button[type=submit]")
@@ -71,6 +71,7 @@ try:
     check(A.locator("#start-btn").is_enabled(), "start enabled with 2 humans, 0 CPUs")
     check(B.locator("#start-btn").is_hidden() and B.locator("#lobby-host-controls").is_hidden(), "guest sees no host controls")
     check("60 points" in B.inner_text("#lobby-settings"), "guest sees the losing score too")
+    check(A.input_value("#lobby-decks") == "2" and "Decks: 2" in B.inner_text("#lobby-settings"), "host chose 2 decks; guest sees it")
     A.fill("#lobby-losing", "80"); A.press("#lobby-losing", "Tab")
     B.wait_for_function("document.getElementById('lobby-settings').textContent.includes('80 points')", timeout=5000)
     check(True, "changing the losing score in the lobby reaches the guest")
@@ -86,6 +87,7 @@ try:
     A.click("#start-btn")
     for pg in (A, B, C):
         pg.wait_for_selector("#screen-game:not([hidden])")
+    check("2 decks" in A.inner_text("#g-decks-hdr") and "2 decks" in C.inner_text("#g-decks-hdr"), "game header and table screen show the deck count")
     check("80" in A.inner_text("#g-losing") and "80" in C.inner_text("#g-losing"), "game header and table screen show the chosen losing score")
     check(A.locator("#g-hand button").count() >= 7 and B.locator("#g-hand button").count() >= 7, "each phone shows its own hand (7+ cards; a forced draw can add more)")
     check(C.locator("#g-handwrap").is_hidden() and C.locator("#g-hand button").count() == 0, "table screen shows no hand")

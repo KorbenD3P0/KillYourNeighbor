@@ -11,7 +11,7 @@ import time
 
 from aiohttp import WSMsgType, web
 
-from rooms import (MAX_PLAYERS, Config, check_losing_score, Room, RoomError, normalize_code, random_code, validate_custom_code, NOT_OPEN)
+from rooms import (MAX_PLAYERS, Config, check_decks, check_losing_score, Room, RoomError, normalize_code, random_code, validate_custom_code, NOT_OPEN)
 
 DEFAULT_ORIGINS = "https://dienamic-engine.com,https://www.dienamic-engine.com,https://play.dienamic-engine.com"
 MAX_MSG_BYTES = 4096
@@ -210,7 +210,8 @@ async def dispatch(app, client, data):
     if t == "act":
         await room.act(player, data.get("action"))
     elif t == "config":
-        await room.configure(player, data.get("cpus"), data.get("startEffects"), data.get("losingScore"))
+        await room.configure(player, data.get("cpus"), data.get("startEffects"), data.get("losingScore"),
+                             data.get("decks"))
     elif t == "start":
         await room.start(player)
     elif t == "kick":
@@ -248,13 +249,16 @@ async def _create(app, client, data):
     losing = data.get("losingScore")
     if losing is not None:
         check_losing_score(losing)
+    decks = data.get("decks")
+    if decks is not None:
+        check_decks(decks)
     app["create"].hit(client.ip)
     room = Room(code, app["cfg"], on_empty=lambda r: rooms.pop(r.code, None))
     rooms[code] = room
     try:
         player = await room.join(data.get("name"), client)
-        if cpus is not None or effects is not None or losing is not None:
-            await room.configure(player, cpus, effects, losing)
+        if cpus is not None or effects is not None or losing is not None or decks is not None:
+            await room.configure(player, cpus, effects, losing, decks)
     except RoomError:
         rooms.pop(code, None)
         await room.close("Could not create the game.")

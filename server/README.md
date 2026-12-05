@@ -10,15 +10,15 @@ own seat's view (own hand plus public facts).
 - The rules come from `engine.py`, `cpu.py` and `settings.py` in the repo root, so the terminal game and the server share one rulebook.
 
 ## Protocol (JSON)
-Client to server: `create {name, code?, cpus?, startEffects?, losingScore?}`, `join {code, name}`, `rejoin {code, token}`,
-`watch {code}` (table screen: public view only), then `config {cpus?, startEffects?, losingScore?}`, `start`,
+Client to server: `create {name, code?, cpus?, startEffects?, losingScore?, decks?}`, `join {code, name}`, `rejoin {code, token}`,
+`watch {code}` (table screen: public view only), then `config {cpus?, startEffects?, losingScore?, decks?}`, `start`,
 `act {action}` (`{"type":"play","index":i}` / `{"type":"draw"}` / `{"type":"suit","suit":"Hearts"}`),
 `next`, `rematch`, `kick {seat}`, `leave`, `ping`. Only the host may config/start/kick/next/rematch.
 Server to client: `hello` (carries the private token, sent once), `lobby`, `state`, `watching`, `error`,
 `kicked`, `left`, `replaced`, `closed`, `pong`.
 
 ## Rules of the room
-- Humans are never counted up front: they join with the code. The host picks CPUs (0 is fine with 2+ humans), start effects and the losing score (50-1000, default 300).
+- Humans are never counted up front: they join with the code. The host picks CPUs (0 is fine with 2+ humans), start effects and the losing score (50-1000, default 300) and the number of decks (1-8, default 1; more decks means more 2s and Jokers, so more penalties).
 - Random codes are 4 letters (no I/O). A host may choose a custom 6-20 character code; a joiner can never create a room by typing one.
 - A table seats at most `MAX_PLAYERS` (settings.py, 4). Rooms lock when the first round starts; players return with their token (`rejoin`).
 - A disconnected player's turn waits 45 s, then autopilot plays for them until they return. Leaving mid-game hands the seat to a CPU.
