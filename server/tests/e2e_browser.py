@@ -77,7 +77,7 @@ try:
 
     cC, C = ctx(1600, 900)
     C.goto(URL)
-    C.locator("summary").click()
+    C.locator("summary", has_text="Show the game on a TV").click()
     C.fill("#watch-code", code)
     C.click("#watch-form button[type=submit]")
     C.wait_for_selector("#screen-lobby:not([hidden])")
