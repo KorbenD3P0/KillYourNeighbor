@@ -4,16 +4,17 @@ A small WebSocket server (`/ws`, plus `/health`) so friends can play the card ga
 with a game code. The server owns the game: clients send intents, and each connection only ever receives its
 own seat's view (own hand plus public facts).
 
-- `rooms.py`: lobby, seats, match scoring, CPU/autopilot driver, and `Room.build_state()`, the single place game data is packaged for a recipient.
+- `rooms.py`: lobby, seats, match scoring, CPU/autopilot driver, saving/restoring games, and `Room.build_state()`, the single place game data is packaged for a recipient.
+- `store.py`: saved "take your time" games (one private JSON file each).
 - `server.py`: aiohttp app, Origin check, rate limits, message dispatch.
 - `tests/`: `python3 -m unittest discover -s server/tests` from the repo root (needs `aiohttp`); `e2e_browser.py` is an optional Playwright test.
 - The rules come from `engine.py`, `cpu.py` and `settings.py` in the repo root, so the terminal game and the server share one rulebook.
 
 ## Protocol (JSON)
-Client to server: `create {name, code?, cpus?, startEffects?, losingScore?, decks?}`, `join {code, name}`, `rejoin {code, token}`,
-`watch {code}` (table screen: public view only), then `config {cpus?, startEffects?, losingScore?, decks?}`, `start`,
+Client to server: `create {name, code?, cpus?, startEffects?, losingScore?, decks?, mode?, seats?, turnLimit?}`, `join {code, name}`, `rejoin {code, token}`,
+`claim {code, key, name}` (take an open seat in a take-your-time game), `watch {code}` (table screen: public view only), then `config {cpus?, startEffects?, losingScore?, decks?}`, `start`,
 `act {action}` (`{"type":"play","index":i}` / `{"type":"draw"}` / `{"type":"suit","suit":"Hearts"}`),
-`next`, `rematch`, `kick {seat}`, `leave`, `ping`. Only the host may config/start/kick/next/rematch.
+`next`, `rematch`, `kick {seat}`, `skip`, `reissue {seat}`, `leave`, `ping`. In a live game only the host may config/start/kick/next/rematch; `skip` and `reissue` are host-only take-your-time tools.
 Server to client: `hello` (carries the private token, sent once), `lobby`, `state`, `watching`, `error`,
 `kicked`, `left`, `replaced`, `closed`, `pong`.
 
@@ -22,12 +23,27 @@ Server to client: `hello` (carries the private token, sent once), `lobby`, `stat
 - Random codes are 4 letters (no I/O). A host may choose a custom 6-20 character code; a joiner can never create a room by typing one.
 - A table seats at most `MAX_PLAYERS` (settings.py, 4). Rooms lock when the first round starts; players return with their token (`rejoin`).
 - A disconnected player's turn waits 45 s, then autopilot plays for them until they return. Leaving mid-game hands the seat to a CPU.
+
+## "Take your time" games (`mode: "slow"`)
+For friends who cannot all be online at once: play a turn, close the page, come back when it is your turn.
+- The game starts at once on `create`, with `seats` people (1 to `MAX_PLAYERS`, you included) plus `cpus`. There is no lobby.
+  The host plays straight away; every other people-seat is open until claimed.
+- The host receives one single-use `key` per open seat (only the host's `state` carries `invites`). Each person opens their own link
+  (`?code=...&key=...`), sends `claim`, and gets a private token the host never sees. Joining by code alone is refused.
+  `reissue` (host) signs a seat's holder out and makes a fresh key; whoever claims it sees that seat's hand, so use it only for lost links.
+- Nobody is ever auto-played for being away. The game waits, however long, unless the host set `turnLimit` (12, 24 or 72 hours): then a
+  CPU plays that one overdue turn. `skip` (host) has a CPU play the current away player's turn now. `kick` on an open seat gives it to a CPU.
+- Anyone seated may start the next round or a rematch (the host may be away for days).
+- Games are saved after every change under `KYN_DATA_DIR` (one 0600 file each, directory 0700; they contain every hand, so treat the folder
+  as private), survive restarts, and are deleted after 14 days with no activity or when everyone leaves. A restart never counts against a turn clock.
+  Live games stay in memory only.
+
 - Limits: 10 wrong-code guesses/min/IP, 8 rooms created/10 min/IP, 10 sockets/IP, 40 messages/10 s/socket, 4 KB messages, 50 rooms, 2 h idle / 10 min empty expiry.
-- State is in memory only: a restart ends games in progress.
+- Live games are in memory only: a restart ends them. Take-your-time games are saved and come back.
 
 ## Run
     pip install -r server/requirements.txt
     KYN_DEV=1 python3 server/server.py     # local testing (skips the Origin check)
 
-Settings: `KYN_HOST`, `KYN_PORT` (default 127.0.0.1:8791), `KYN_ALLOWED_ORIGINS` (comma list of site origins that may connect).
+Settings: `KYN_DATA_DIR` (saved games; default `server/data`), `KYN_HOST`, `KYN_PORT` (default 127.0.0.1:8791), `KYN_ALLOWED_ORIGINS` (comma list of site origins that may connect).
 Put it behind a TLS-terminating proxy or tunnel for real use. `kyn-server.service.example` is a systemd template.

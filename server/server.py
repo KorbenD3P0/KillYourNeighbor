@@ -1,17 +1,21 @@
 """Kill Your Neighbor online server: one WebSocket endpoint (/ws) plus /health.
 
 Run:  python3 server.py            (listens on 127.0.0.1:8791; put the Cloudflare tunnel in front)
-Env:  KYN_PORT, KYN_HOST, KYN_ALLOWED_ORIGINS (comma list), KYN_DEV=1 (skip the Origin check)
+Env:  KYN_PORT, KYN_HOST, KYN_ALLOWED_ORIGINS (comma list), KYN_DEV=1 (skip the Origin check),
+      KYN_DATA_DIR (where "take your time" games are saved; default: a data/ folder next to this file)
 """
 import asyncio
 import collections
 import json
 import os
+import sys
 import time
 
 from aiohttp import WSMsgType, web
 
-from rooms import (MAX_PLAYERS, Config, check_decks, check_losing_score, Room, RoomError, normalize_code, random_code, validate_custom_code, NOT_OPEN)
+from rooms import (MAX_PLAYERS, Config, check_decks, check_losing_score, check_seats, check_turn_limit, Room, RoomError,
+                   normalize_code, random_code, validate_custom_code, NOT_OPEN, BAD_INVITE)
+from store import Store
 
 DEFAULT_ORIGINS = "https://dienamic-engine.com,https://www.dienamic-engine.com,https://play.dienamic-engine.com"
 MAX_MSG_BYTES = 4096
@@ -77,11 +81,19 @@ def client_ip(request):
     return request.remote or "unknown"
 
 
-def make_app(cfg=None, allowed_origins=None, dev=False):
+def make_app(cfg=None, allowed_origins=None, dev=False, data_dir=None):
+    """data_dir: where take-your-time games are saved and reloaded. None keeps them in memory only (tests)."""
     cfg = cfg or Config()
     app = web.Application()
     app["cfg"] = cfg
     app["rooms"] = {}
+    app["store"], app["store_error"] = None, None
+    if data_dir:
+        try:
+            app["store"] = Store(data_dir)
+        except OSError as e:     # live games must still work if the save folder is unusable
+            app["store_error"] = str(e)
+            print(f"kyn: take-your-time games are disabled, cannot use {data_dir!r}: {e}", file=sys.stderr)
     app["dev"] = dev
     origins = allowed_origins if allowed_origins is not None else \
         [o.strip() for o in os.environ.get("KYN_ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
@@ -91,6 +103,7 @@ def make_app(cfg=None, allowed_origins=None, dev=False):
     app["conns"] = collections.Counter()
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/health", health)
+    app.on_startup.append(_load_saved)
     app.on_startup.append(lambda a: _start_janitor(a))
     app.on_cleanup.append(lambda a: _stop_janitor(a))
     return app
@@ -109,6 +122,21 @@ async def _janitor(app):
                 await room.close("This game timed out.")
 
 
+async def _load_saved(app):
+    """Bring back take-your-time games saved before the last stop. A bad file is skipped, never fatal."""
+    store, rooms = app["store"], app["rooms"]
+    if store is None:
+        return
+    for data in store.load_all():
+        try:
+            room = Room.from_dict(data, app["cfg"], store=store, on_empty=lambda r: rooms.pop(r.code, None))
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            print(f"kyn: could not restore saved game {data.get('code')!r}: {e}", file=sys.stderr)
+            continue
+        rooms[room.code] = room
+        room.resume()
+
+
 async def _start_janitor(app):
     app["janitor"] = asyncio.create_task(_janitor(app))
 
@@ -116,7 +144,7 @@ async def _start_janitor(app):
 async def _stop_janitor(app):
     app["janitor"].cancel()
     for room in list(app["rooms"].values()):
-        await room.close("Server restarting.")
+        await room.close("Server restarting.", keep=True)
 
 
 async def ws_handler(request):
@@ -190,6 +218,14 @@ async def dispatch(app, client, data):
                 if str(e) == NOT_OPEN:
                     app["join_fail"].hit(client.ip)
                 raise
+        elif t == "claim":
+            room = _find_room(app, client, data.get("code"))
+            try:
+                await room.claim(data.get("key"), data.get("name"), client)
+            except RoomError as e:
+                if str(e) == BAD_INVITE:
+                    app["join_fail"].hit(client.ip)
+                raise
         elif t == "rejoin":
             room = _find_room(app, client, data.get("code"))
             try:
@@ -216,6 +252,10 @@ async def dispatch(app, client, data):
         await room.start(player)
     elif t == "kick":
         await room.kick(player, data.get("seat"))
+    elif t == "skip":
+        await room.play_for(player)
+    elif t == "reissue":
+        await room.reissue(player, data.get("seat"))
     elif t == "next":
         await room.next_round(player)
     elif t == "rematch":
@@ -252,10 +292,25 @@ async def _create(app, client, data):
     decks = data.get("decks")
     if decks is not None:
         check_decks(decks)
+    mode = data.get("mode", "live")
+    if mode not in ("live", "slow"):
+        raise RoomError("Bad setting.")
+    if mode == "slow" and app["store_error"]:
+        raise RoomError("Take-your-time games are unavailable right now. Start a live game, or try again later.")
+    seats, turn_limit = data.get("seats"), data.get("turnLimit", 0)
+    if mode == "slow":
+        check_seats(1 if seats is None else seats, cpus or 0)
+        check_turn_limit(turn_limit)
     app["create"].hit(client.ip)
-    room = Room(code, app["cfg"], on_empty=lambda r: rooms.pop(r.code, None))
+    room = Room(code, app["cfg"], on_empty=lambda r: rooms.pop(r.code, None), mode=mode,
+                store=app["store"] if mode == "slow" else None)
     rooms[code] = room
     try:
+        if mode == "slow":
+            await room.create_slow(data.get("name"), client, 1 if seats is None else seats, cpus or 0,
+                                   True if effects is None else effects, 300 if losing is None else losing,
+                                   1 if decks is None else decks, turn_limit)
+            return
         player = await room.join(data.get("name"), client)
         if cpus is not None or effects is not None or losing is not None or decks is not None:
             await room.configure(player, cpus, effects, losing, decks)
@@ -266,7 +321,8 @@ async def _create(app, client, data):
 
 
 def main():
-    app = make_app(dev=os.environ.get("KYN_DEV") == "1")
+    data_dir = os.environ.get("KYN_DATA_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+    app = make_app(dev=os.environ.get("KYN_DEV") == "1", data_dir=data_dir)
     web.run_app(app, host=os.environ.get("KYN_HOST", "127.0.0.1"),
                 port=int(os.environ.get("KYN_PORT", "8791")))
 

@@ -15,7 +15,7 @@ FACES = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"] #Defi
 HAND_SIZE = 7 #Starting hands are always 7
 LOSING_SCORE = 300 #Determine what ends the game
 MIN_PLAYERS = 2 #humans + CPUs needed to start a game
-MAX_PLAYERS = 4 #online rooms are capped here for now (raise this one number to allow more)
+MAX_PLAYERS = 6 #a table seats at most this many players, people and CPUs together (raise this one number to allow more)
 
 CARDS_PER_DECK = len(SUITS) * len(FACES) + 2 #4 suits x 13 faces, plus 2 jokers
 

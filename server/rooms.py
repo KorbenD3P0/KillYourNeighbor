@@ -21,7 +21,7 @@ from dataclasses import dataclass
 # the rules engine, CPU logic and constants live in the game repo root, one folder up
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from engine import IllegalAction, describe_event, new_game, redact  # noqa: E402
+from engine import Game, IllegalAction, describe_event, new_game, redact  # noqa: E402
 from cpu import choose_action  # noqa: E402
 from settings import LOSING_SCORE, MAX_PLAYERS, MIN_PLAYERS, scoreHand  # noqa: E402
 
@@ -32,7 +32,9 @@ CUSTOM_CODE_MIN, CUSTOM_CODE_MAX = 6, 20     # longer than any random code, so t
 NAME_MAX = 16
 LOSING_MIN, LOSING_MAX = 50, 1000          # range a host may pick for the match losing score
 DECKS_MIN, DECKS_MAX = 1, 8                # decks a host may shuffle together (more decks, more penalty cards)
+TURN_LIMITS = (0, 12, 24, 72)              # hours a "take your time" player may take before a CPU plays the turn (0 = never)
 NOT_OPEN = "No open game with that code (it may be full or already started)."
+BAD_INVITE = "That invitation isn't valid. It may already have been used; ask the host for a new link."
 
 
 class RoomError(Exception):
@@ -48,6 +50,8 @@ class Config:
     max_rooms: int = 50
     max_watchers: int = 8
     msg_limit: int = 40           # messages per 10 seconds per connection (a human never gets near this)
+    slow_idle: float = 14 * 24 * 3600   # a "take your time" game nobody has touched this long is deleted
+    turn_hour: float = 3600.0     # seconds in one "hour" of a turn limit (tests shrink it)
 
 
 def random_code(taken=()):
@@ -72,6 +76,20 @@ def validate_custom_code(code):
 def check_decks(value):
     if not isinstance(value, int) or isinstance(value, bool) or not DECKS_MIN <= value <= DECKS_MAX:
         raise RoomError(f"The number of decks must be a whole number from {DECKS_MIN} to {DECKS_MAX}.")
+
+
+def check_turn_limit(value):
+    if value not in TURN_LIMITS or isinstance(value, bool) or not isinstance(value, int):
+        raise RoomError("The turn limit must be off, 12 hours, 24 hours or 3 days.")
+
+
+def check_seats(value, cpus):
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= MAX_PLAYERS:
+        raise RoomError(f"People seats must be a whole number from 1 to {MAX_PLAYERS}.")
+    if value + cpus > MAX_PLAYERS:
+        raise RoomError(f"A table seats at most {MAX_PLAYERS} players.")
+    if value + cpus < MIN_PLAYERS:
+        raise RoomError(f"Need at least {MIN_PLAYERS} players: add people seats or CPUs.")
 
 
 def check_losing_score(value):
@@ -105,8 +123,14 @@ class Player:
 
 
 class Room:
-    def __init__(self, code, cfg, rng=None, on_empty=None):
+    def __init__(self, code, cfg, rng=None, on_empty=None, mode="live", store=None):
         self.code = code
+        self.mode = mode            # "live" (everyone online together) | "slow" (take your time)
+        self.store = store
+        self.turnLimit = 0          # slow mode: hours before a CPU plays an overdue turn (0 = wait forever)
+        self.turnStart = None       # slow mode: wall-clock time the current turn began
+        self.invites = {}           # slow mode: seat -> secret invite key, for seats nobody has claimed yet
+        self.touched_wall = time.time()
         self.cfg = cfg
         self.rng = rng or random.Random()
         self.on_empty = on_empty
@@ -139,6 +163,23 @@ class Room:
 
     def _touch(self):
         self.touched = time.monotonic()
+        self.touched_wall = time.time()
+        self._persist()
+
+    def _persist(self):
+        if self.mode == "slow" and self.store is not None and not self.closed and self.game is not None:
+            try:
+                self.store.save(self.code, self.to_dict())
+            except OSError as e:     # keep playing from memory; the next successful save catches up
+                if not getattr(self, "_save_warned", False):
+                    self._save_warned = True
+                    print(f"kyn: could not save game {self.code}: {e}", file=sys.stderr)
+
+    def _turn_left(self):
+        """Seconds until an overdue turn is played for a slow-mode player; None if there is no limit."""
+        if self.mode != "slow" or not self.turnLimit or self.turnStart is None:
+            return None
+        return self.turnLimit * self.cfg.turn_hour - (time.time() - self.turnStart)
 
     async def _send(self, client, msg):
         try:
@@ -188,7 +229,7 @@ class Room:
 
     async def join(self, name, client):
         async with self.lock:
-            if self.stage != "lobby" or len(self.players) + self.cpus >= MAX_PLAYERS:
+            if self.mode == "slow" or self.stage != "lobby" or len(self.players) + self.cpus >= MAX_PLAYERS:
                 raise RoomError(NOT_OPEN)
             player = Player(self._unique_name(clean_name(name)))
             player.host = not self.players
@@ -197,6 +238,54 @@ class Room:
             self._touch()
             await self._send(client, self._hello(player))
             await self._send_lobby()
+            return player
+
+    async def create_slow(self, name, client, seats, cpus, startEffects, losingScore, decks, turnLimit):
+        """A "take your time" game starts at once: the host plays while the others have not arrived."""
+        async with self.lock:
+            check_seats(seats, cpus)
+            self.mode = "slow"
+            self.cpus, self.startEffects, self.losingScore = cpus, startEffects, losingScore
+            self.decks, self.turnLimit = decks, turnLimit
+            host = Player(clean_name(name))
+            host.host, host.seat = True, 0
+            self.players = [host]
+            self.names = [host.name] + [f"Seat {i + 1}" for i in range(1, seats)] \
+                + [f"CPU {i + 1}" for i in range(cpus)]
+            self.isCpu = [False] * seats + [True] * cpus
+            self.humanAt = {0: host}
+            self.invites = {i: secrets.token_urlsafe(18) for i in range(1, seats)}
+            self.totals = [0] * (seats + cpus)
+            self.wins = [0] * (seats + cpus)
+            self.roundNo = 0
+            self._attach(host, client)
+            await self._send(client, self._hello(host))
+            await self._new_round()
+            return host
+
+    async def claim(self, key, name, client):
+        """Take an open seat in a slow game with the invitation key the host handed out. The key works
+        once; the player then holds a private token the host never sees."""
+        async with self.lock:
+            seat = None
+            if isinstance(key, str):
+                for s, k in self.invites.items():
+                    if hmac.compare_digest(k, key):
+                        seat = s
+            if self.mode != "slow" or seat is None:
+                raise RoomError(BAD_INVITE)
+            player = Player(self._unique_name(clean_name(name)))
+            player.seat = seat
+            del self.invites[seat]
+            self.players.append(player)
+            self.humanAt[seat] = player
+            self.names[seat] = player.name
+            self._attach(player, client)
+            self._touch()
+            await self._send(client, self._hello(player))
+            await self._send(client, self.build_state(seat, 0))
+            await self._send_presence(except_client=client)
+            self._wake.set()
             return player
 
     async def rejoin(self, token, client):
@@ -274,9 +363,58 @@ class Room:
             self._touch()
             await self._send_lobby()
 
+    async def play_for(self, player):
+        """Slow games: the host has a CPU play the current turn for someone who is not around."""
+        async with self.lock:
+            self._need_host(player)
+            if self.mode != "slow" or self.stage != "round":
+                raise RoomError("There is no turn to play.")
+            seat, game = self.game.turn, self.game
+            if self.isCpu[seat]:
+                raise RoomError("A CPU is already playing that seat.")
+            try:
+                game.apply(seat, choose_action(game.view(seat)))
+            except IllegalAction:
+                game.apply(seat, {"type": "draw"})
+            self._touch()
+            await self._after_apply()
+            self._wake.set()
+
+    async def reissue(self, player, seat):
+        """Slow games: the host takes back a seat (a lost link or phone) and gets a fresh invitation for it.
+        The previous holder is signed out, and the seat shows as open to everyone until it is claimed."""
+        async with self.lock:
+            self._need_host(player)
+            target = self.humanAt.get(seat) if isinstance(seat, int) and not isinstance(seat, bool) else None
+            if self.mode != "slow" or target is None or target is player or self.stage == "lobby":
+                raise RoomError("Pick another player's seat to reset.")
+            client = target.client
+            target.client = None
+            if target in self.players:
+                self.players.remove(target)
+            target.token = secrets.token_urlsafe(18)
+            del self.humanAt[seat]
+            self.names[seat] = f"Seat {seat + 1}"
+            self.invites[seat] = secrets.token_urlsafe(18)
+            self._touch()
+            if client is not None:
+                await self._send(client, {"t": "kicked", "msg": "The host reset your seat."})
+                client.room, client.player = None, None
+                await client.close()
+            await self._send_presence()
+            self._wake.set()
+
     async def kick(self, player, seat):
         async with self.lock:
             self._need_host(player)
+            if self.mode == "slow" and seat in self.invites and not isinstance(seat, bool):
+                del self.invites[seat]                      # an invitation nobody used: a CPU takes the seat
+                self.isCpu[seat] = True
+                self.names[seat] = f"Seat {seat + 1} (CPU)"
+                self._touch()
+                await self._send_presence()
+                self._wake.set()
+                return
             target = self._player_for(seat)
             if target is None or target is player:
                 raise RoomError("Pick another player to remove.")
@@ -347,18 +485,28 @@ class Room:
             self.roundNo = 0
             await self._new_round()
 
+    def _need_host_or_slow_player(self, player):
+        if self.mode != "slow":
+            self._need_host(player)      # in slow games anyone seated can move things along: the host may be away for days
+
     async def next_round(self, player):
         async with self.lock:
-            self._need_host(player)
+            self._need_host_or_slow_player(player)
             if self.stage != "round_over":
                 raise RoomError("The round isn't over yet.")
             await self._new_round()
 
     async def rematch(self, player):
         async with self.lock:
-            self._need_host(player)
+            self._need_host_or_slow_player(player)
             if self.stage != "match_over":
                 raise RoomError("The match isn't over yet.")
+            if self.mode == "slow":      # same seats and people: a fresh match, no lobby
+                self.totals = [0] * len(self.names)
+                self.wins = [0] * len(self.names)
+                self.roundNo = 0
+                await self._new_round()
+                return
             self.stage = "lobby"
             self.game = None
             for p in self.players:
@@ -386,15 +534,24 @@ class Room:
         self.roundPoints = None
         self.losers, self.matchWinners = [], []
         self._cursor = 0
+        self.turnStart = time.time()
         self._touch()
         await self._broadcast_state()
         if self._driver is None or self._driver.done():
             self._driver = asyncio.create_task(self._drive())
         self._wake.set()
 
+    def resume(self):
+        """After a restore: get the table moving again (CPU seats, turn limits)."""
+        if self.stage == "round" and (self._driver is None or self._driver.done()):
+            self._driver = asyncio.create_task(self._drive())
+        self._wake.set()
+
     async def _after_apply(self):
         if self.game.phase == "over":
             self._finish_round()
+        self.turnStart = time.time()
+        self._persist()
         await self._broadcast_state()
 
     def _finish_round(self):
@@ -422,7 +579,22 @@ class Room:
                 game = self.game
                 seat = game.turn
                 player = self.humanAt.get(seat)
-                if player is not None and not player.autopilot:
+                if self.mode == "slow" and not self.isCpu[seat]:
+                    # take-your-time game: wait for the person, however long, unless the host set a turn limit
+                    self._wake.clear()
+                    left = self._turn_left()
+                    if left is None:
+                        await self._wake.wait()
+                        continue
+                    try:
+                        await asyncio.wait_for(self._wake.wait(), max(left, 0.0))
+                        continue
+                    except asyncio.TimeoutError:
+                        if self.stage != "round" or game is not self.game or game.turn != seat \
+                                or self.isCpu[seat] or (self._turn_left() or 0) > 0.001:
+                            continue
+                        # overdue: fall through and let a CPU play this one turn
+                elif player is not None and not player.autopilot:
                     self._wake.clear()
                     if player.connected:
                         await self._wake.wait()
@@ -477,7 +649,7 @@ class Room:
         g = self.game
         events = g.view_events(viewer, since)
         name = self.names.__getitem__
-        return {
+        state = {
             "t": "state", "stage": self.stage, "code": self.code, "round": self.roundNo,
             "view": g.view(viewer),
             "names": list(self.names), "cpu": list(self.isCpu),
@@ -487,10 +659,23 @@ class Room:
             "startEffects": self.startEffects, "decks": self.decks,
             "roundPoints": self.roundPoints, "losers": list(self.losers),
             "matchWinners": list(self.matchWinners),
+            "mode": self.mode, "turnLimit": self.turnLimit,
+            "turnSecondsLeft": self._seconds_left(),
+            "open": sorted(self.invites),
             "events": events,
             "lines": [describe_event(e, name, viewer) for e in events],
             "host": bool(viewer is not None and viewer in self.humanAt and self.humanAt[viewer].host),
         }
+        # invitation keys go to the host only, and only for seats nobody has claimed (they are single-use)
+        if state["host"] and self.invites:
+            state["invites"] = {str(seat): key for seat, key in self.invites.items()}
+        return state
+
+    def _seconds_left(self):
+        left = self._turn_left()
+        if left is None or self.stage != "round":
+            return None
+        return max(0, int(left))
 
     async def _broadcast_state(self):
         since = self._cursor
@@ -501,20 +686,75 @@ class Room:
             await self._send(w, self.build_state(None, since))
         self._cursor = len(self.game.events)
 
-    async def _send_presence(self):
+    async def _send_presence(self, except_client=None):
         """Someone connected/disconnected/was replaced: refresh everyone's state with no new events."""
         since = len(self.game.events) if self.game else 0
         for p in list(self.players):
-            if p.client and p.seat is not None:
+            if p.client and p.client is not except_client and p.seat is not None:
                 await self._send(p.client, self.build_state(p.seat, since))
         for w in list(self.watchers):
             await self._send(w, self.build_state(None, since))
+
+    # ------------------------------------------------------------- saving
+
+    def to_dict(self):
+        """A slow game as plain data (see store.py). Contains every hand and token: keep it private."""
+        return {
+            "version": 1, "code": self.code, "mode": self.mode, "stage": self.stage,
+            "cpus": self.cpus, "startEffects": self.startEffects, "losingScore": self.losingScore,
+            "decks": self.decks, "turnLimit": self.turnLimit,
+            "names": self.names, "isCpu": self.isCpu, "totals": self.totals, "wins": self.wins,
+            "roundNo": self.roundNo, "roundPoints": self.roundPoints,
+            "losers": self.losers, "matchWinners": self.matchWinners,
+            "players": [{"name": p.name, "token": p.token, "host": p.host, "seat": p.seat} for p in self.players],
+            "invites": {str(k): v for k, v in self.invites.items()},
+            "touched": self.touched_wall,
+            "game": self.game.to_dict() if self.game is not None else None,
+        }
+
+    @classmethod
+    def from_dict(cls, data, cfg, store=None, on_empty=None):
+        """Rebuild a saved slow game. Raises ValueError/KeyError/TypeError if the data is damaged."""
+        if data.get("version") != 1 or data["mode"] != "slow" or data["game"] is None:
+            raise ValueError("unsupported saved game")
+        room = cls(data["code"], cfg, on_empty=on_empty, mode="slow", store=store)
+        room.stage = data["stage"]
+        if room.stage not in ("round", "round_over", "match_over"):
+            raise ValueError("bad stage")
+        room.cpus, room.startEffects, room.losingScore = data["cpus"], data["startEffects"], data["losingScore"]
+        room.decks, room.turnLimit = data["decks"], data["turnLimit"]
+        check_decks(room.decks), check_losing_score(room.losingScore), check_turn_limit(room.turnLimit)
+        room.names, room.isCpu = list(data["names"]), list(data["isCpu"])
+        room.totals, room.wins = list(data["totals"]), list(data["wins"])
+        room.roundNo, room.roundPoints = data["roundNo"], data["roundPoints"]
+        room.losers, room.matchWinners = list(data["losers"]), list(data["matchWinners"])
+        room.game = Game.from_dict(data["game"])
+        n = room.game.seatCount
+        if not (len(room.names) == len(room.isCpu) == len(room.totals) == len(room.wins) == n):
+            raise ValueError("seat counts disagree")
+        for entry in data["players"]:
+            p = Player(clean_name(entry["name"]))
+            p.token, p.host, p.seat = entry["token"], bool(entry["host"]), entry["seat"]
+            if not isinstance(p.token, str) or not isinstance(p.seat, int) or not 0 <= p.seat < n:
+                raise ValueError("bad player")
+            room.players.append(p)
+            room.humanAt[p.seat] = p
+        room.invites = {int(k): v for k, v in data["invites"].items()}
+        if any(not 0 <= k < n or not isinstance(v, str) for k, v in room.invites.items()):
+            raise ValueError("bad invites")
+        room._cursor = len(room.game.events)
+        room.touched_wall = float(data["touched"])
+        room.turnStart = time.time()      # downtime must not count against anyone's turn
+        return room
 
     # ------------------------------------------------------------- housekeeping
 
     async def tick(self, now):
         """Called every few seconds. Returns True if the room should be removed."""
         async with self.lock:
+            if self.mode == "slow":
+                # games meant to be played over days are never closed for being empty, only for going stale
+                return time.time() - self.touched_wall > self.cfg.slow_idle
             host = self._host()
             if host is not None and not host.connected and host.gone_at is not None \
                     and now - host.gone_at > self.cfg.grace \
@@ -534,14 +774,17 @@ class Room:
                 return True
             return time.monotonic() - self.touched > self.cfg.room_idle
 
-    async def close(self, reason):
+    async def close(self, reason, keep=False):
+        """keep=True (server shutdown) closes the connections but leaves a slow game's saved file in place."""
         async with self.lock:
-            await self._close(reason)
+            await self._close(reason, keep)
 
-    async def _close(self, reason):
+    async def _close(self, reason, keep=False):
         if self.closed:
             return
         self.closed = True
+        if self.mode == "slow" and self.store is not None and not keep:
+            self.store.delete(self.code)
         if self._driver is not None:
             self._driver.cancel()
         clients = [p.client for p in self.players if p.client] + list(self.watchers)

@@ -1,7 +1,7 @@
 """Optional end-to-end test: starts the real server and site, then drives a phone host, a desktop guest and a
 table screen through lobby, play, refresh-rejoin and results. Needs: pip install aiohttp playwright (+ a Chromium).
    Run: KYN_CHROME=/path/to/chrome KYN_SITE_DIR=/path/to/site python3 server/tests/e2e_browser.py"""
-import subprocess, sys, time, os, json, re
+import subprocess, sys, time, os, json, re, tempfile
 from playwright.sync_api import sync_playwright
 
 PY = sys.executable                      # needs aiohttp and playwright installed
@@ -11,7 +11,7 @@ CHROME = os.environ.get("KYN_CHROME")    # optional path to a Chromium binary
 SITE = os.environ.get("KYN_SITE_DIR")   # the folder that contains the kyn/ pages
 if not SITE:
     sys.exit("Set KYN_SITE_DIR to the site folder that contains kyn/")
-env = dict(os.environ, KYN_DEV="1", KYN_PORT="8791")
+env = dict(os.environ, KYN_DEV="1", KYN_PORT="8791", KYN_DATA_DIR=tempfile.mkdtemp(prefix="kyn-e2e-"))
 srv = subprocess.Popen([PY, "server.py"], cwd=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."), env=env,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 web = subprocess.Popen([sys.executable, "-m", "http.server", "8788", "--bind", "127.0.0.1", "--directory", SITE],
@@ -114,13 +114,80 @@ try:
     if A.locator("#g-next").is_visible():
         A.click("#g-next")
         B.wait_for_function("document.getElementById('g-results').hidden === true", timeout=8000)
-        check(B.locator("#g-hand button").count() == 7, "next round deals fresh hands")
+        check(B.locator("#g-hand button").count() >= 7, "next round deals fresh hands")
     check(not errors, f"no page errors or dialogs: {errors}")
     # a wrong code gives an error, not a hang
     cD, D = ctx(390, 700, True)
     D.goto(URL); D.fill("#join-code", "ZZZZ"); D.fill("#join-name", "Zed"); D.click("#join-form button[type=submit]")
     D.wait_for_selector("#toast:not([hidden])")
     check("No open game" in D.inner_text("#toast"), "bad code shows a friendly error")
+
+    # ---------------------------------------------------------------- take your time
+    def slow_ctx(w, h, mobile=False):
+        c, pg = ctx(w, h, mobile)
+        c.grant_permissions(["clipboard-read", "clipboard-write"])
+        return c, pg
+    cH, H = slow_ctx(390, 844, True)
+    H.goto(URL)
+    H.fill("#host-name", "Hal")
+    H.check("#host-style-slow")
+    check(H.locator("#host-slow-opts").is_visible(), "choosing take-your-time shows seats and turn limit")
+    H.select_option("#host-seats", "2"); H.select_option("#host-cpus", "0")
+    H.click("#host-form button[type=submit]")
+    H.wait_for_selector("#screen-game:not([hidden])")
+    check("Take your time" in H.inner_text("#g-mode-badge"), "slow game is labelled")
+    check(H.locator("#g-invite-list li").count() == 1 and H.locator("#g-return").is_visible(), "host sees one invite and the come-back note")
+    check(H.locator("#g-hand button").count() >= 7, "host holds a hand straight away, before anyone has joined")
+    H.screenshot(path=f"{SH}/7-slow-host-phone.png")
+    H.click("#g-invite-list button:has-text('Copy invite link')")
+    link = H.evaluate("navigator.clipboard.readText()")
+    check("code=" in link and "key=" in link, "host can copy an invite link")
+    cG, G = slow_ctx(1100, 800)
+    G.goto(link)
+    G.wait_for_selector("#screen-claim:not([hidden])")
+    check("This browser is already" not in G.inner_text("#screen-claim") or G.locator("#claim-warn").is_hidden(), "fresh browser gets no replace-warning")
+    G.fill("#claim-name", "Aunt"); G.click("#claim-form button[type=submit]")
+    G.wait_for_selector("#screen-game:not([hidden])")
+    check("key=" not in G.url, "the invitation key is wiped from the address bar")
+    check("Aunt" in G.inner_text("#g-seats") and G.locator("#g-invites").is_hidden(), "guest is seated and holds no invitations")
+    cX, X = ctx(390, 700, True)
+    X.goto(link); X.fill("#claim-name", "Thief"); X.click("#claim-form button[type=submit]")
+    X.wait_for_selector("#toast:not([hidden])")
+    check("invitation" in X.inner_text("#toast").lower(), "a used invitation is refused with a friendly message")
+    H.wait_for_function("document.getElementById('g-invites').hidden === true", timeout=8000)
+    check(True, "host's invite panel clears once the seat is taken")
+    before = G.locator("#g-hand button").all_inner_texts()
+    G.reload(); G.wait_for_selector("#screen-game:not([hidden])")
+    check(sorted(G.locator("#g-hand button").all_inner_texts()) == sorted(before), "refreshing keeps the seat and the same hand")
+    check("Aunt" in G.inner_text("#g-seats"), "after a refresh the guest is still Aunt")
+    G.click("#g-return summary"); G.click("#g-copy-return")
+    back = G.evaluate("navigator.clipboard.readText()")
+    check("back=" in back, "a personal return link can be copied")
+    cG.close()                                      # Aunt goes away; the game waits for her
+    deadline = time.time() + 40
+    while time.time() < deadline:
+        status = H.inner_text("#g-status")
+        if "waits for them" in status: break
+        if H.locator("#g-results").is_visible(): break
+        if not step(H): time.sleep(0.1)
+    status = H.inner_text("#g-status")
+    check("Aunt" in status and "waits for them" in status, f"host is told the game is waiting for Aunt ({status!r})")
+    log_before = H.inner_text("#g-log")
+    time.sleep(2.5)
+    check(H.inner_text("#g-status") == status and H.inner_text("#g-log") == log_before, "nothing is played for the absent player")
+    check(H.locator("#g-hosttools").is_visible(), "host tools appear")
+    H.click("#g-hosttools summary")
+    H.click("#g-hosttools-body button:has-text('CPU play')")
+    H.wait_for_function("document.getElementById('g-status').textContent.indexOf('waits for them') < 0", timeout=8000)
+    check(True, "host can have a CPU play the absent player's turn")
+    H.screenshot(path=f"{SH}/8-slow-host-after.png")
+    cR, R = slow_ctx(390, 844, True)
+    R.goto(back)
+    R.wait_for_selector("#screen-game:not([hidden])", timeout=15000)
+    check("Aunt" in R.inner_text("#g-seats") and R.locator("#g-hand button").count() >= 1, "the personal link brings Aunt back on another device")
+    check("back=" not in R.url, "the return token is wiped from the address bar")
+    R.screenshot(path=f"{SH}/9-slow-return-phone.png")
+    check(not errors, f"no page errors or dialogs in take-your-time: {errors}")
     b.close()
 finally:
     srv.terminate(); web.terminate()

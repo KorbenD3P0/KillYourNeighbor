@@ -11,6 +11,10 @@ User=YOUR_USER
 WorkingDirectory=/path/to/KillYourNeighbor/server
 Environment=KYN_HOST=127.0.0.1
 Environment=KYN_PORT=8791
+# take-your-time games are saved here (systemd creates it, owned by the service user, private)
+Environment=KYN_DATA_DIR=/var/lib/kyn
+StateDirectory=kyn
+StateDirectoryMode=0700
 ExecStart=/usr/bin/python3 server.py
 Restart=on-failure
 RestartSec=5

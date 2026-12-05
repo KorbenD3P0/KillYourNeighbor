@@ -234,6 +234,41 @@ class Game:
                 v["legalSuits"] = list(SUITS)
         return v
 
+    def to_dict(self):
+        """Everything needed to rebuild this round exactly (JSON-safe). Includes every hand, so it is
+        as private as the server's memory: store it only where the server's own files live."""
+        state = self.rng.getstate()
+        return {
+            "hands": [[list(c) for c in h] for h in self.hands],
+            "deck": [list(c) for c in self.deck],
+            "pile": [list(c) for c in self.pile],
+            "currentSuit": self.currentSuit, "turn": self.turn, "direction": self.direction,
+            "pendingDraw": self.pendingDraw, "penaltyFace": self.penaltyFace,
+            "phase": self.phase, "winner": self.winner, "events": self.events,
+            "advanceAfterSuit": self._advanceAfterSuit, "stalled": self._stalled,
+            "rng": [state[0], list(state[1]), state[2]],
+        }
+
+    @classmethod
+    def from_dict(cls, data):
+        """Inverse of to_dict. Raises ValueError/KeyError/TypeError on damaged data."""
+        g = cls.__new__(cls)
+        g.hands = [[list(c) for c in h] for h in data["hands"]]
+        g.deck = [list(c) for c in data["deck"]]
+        g.pile = [list(c) for c in data["pile"]]
+        g.seatCount = len(g.hands)
+        g.currentSuit, g.turn, g.direction = data["currentSuit"], data["turn"], data["direction"]
+        g.pendingDraw, g.penaltyFace = data["pendingDraw"], data["penaltyFace"]
+        g.phase, g.winner = data["phase"], data["winner"]
+        g.events = data["events"]
+        g._advanceAfterSuit, g._stalled = data["advanceAfterSuit"], data["stalled"]
+        if g.phase not in ("play", "choose_suit", "over") or not g.pile or not 0 <= g.turn < g.seatCount:
+            raise ValueError("damaged game")
+        g.rng = random.Random()
+        r = data["rng"]
+        g.rng.setstate((r[0], tuple(r[1]), r[2]))
+        return g
+
     def view_events(self, seat, since=0):
         return [redact(e, seat) for e in self.events[since:]]
 

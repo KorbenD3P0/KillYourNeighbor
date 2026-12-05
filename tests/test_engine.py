@@ -230,3 +230,60 @@ class Privacy(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SaveAndRestore(unittest.TestCase):
+    """A game saved to JSON and restored must carry on exactly like the original, so a server can
+    stop and start between two players' turns without changing the game."""
+
+    def play_out(self, game, limit=600):
+        for _ in range(limit):
+            if game.phase == "over":
+                break
+            game.apply(game.turn, cpu.choose_action(game.view(game.turn)))
+        return game
+
+    def test_round_trip_at_every_step_matches_the_original(self):
+        for seed in range(6):
+            for seats in (2, 4, 6):
+                a = new_game(seats, 1, True, random.Random(seed))
+                steps = 0
+                while a.phase != "over" and steps < 400:
+                    blob = json.loads(json.dumps(a.to_dict()))      # through real JSON, as on disk
+                    b = Game.from_dict(blob)
+                    self.assertEqual(json.dumps(a.to_dict(), sort_keys=True), json.dumps(b.to_dict(), sort_keys=True))
+                    action = cpu.choose_action(a.view(a.turn))
+                    a.apply(a.turn, action)
+                    b.apply(b.turn, action)
+                    self.assertEqual(a.view(a.turn), b.view(b.turn))
+                    steps += 1
+                self.assertEqual(a.winner, b.winner)
+
+    def test_restored_game_keeps_drawing_the_same_cards(self):
+        # an empty-ish deck forces the pile to be reshuffled with the RNG: that state must survive too
+        a = new_game(3, 1, False, random.Random(3))
+        a.deck = a.deck[:3]
+        b = Game.from_dict(json.loads(json.dumps(a.to_dict())))
+        for _ in range(80):
+            if a.phase == "over":
+                break
+            act = cpu.choose_action(a.view(a.turn))
+            a.apply(a.turn, act)
+            b.apply(b.turn, act)
+            self.assertEqual(a.hands, b.hands)
+            self.assertEqual(a.deck, b.deck)
+
+    def test_damaged_saves_are_refused(self):
+        good = new_game(2, 1, True, random.Random(1)).to_dict()
+        for mutate in (lambda d: d.pop("hands"), lambda d: d.update(phase="nonsense"),
+                       lambda d: d.update(turn=9), lambda d: d.update(pile=[]), lambda d: d.update(rng=[3, [1], None])):
+            bad = json.loads(json.dumps(good))
+            mutate(bad)
+            with self.assertRaises((ValueError, KeyError, TypeError)):
+                Game.from_dict(bad)
+
+    def test_six_seats_deal_and_play(self):
+        g = new_game(6, 1, True, random.Random(2))
+        self.assertEqual([len(h) for h in g.hands], [HAND_SIZE] * 6)
+        self.play_out(g)
+        self.assertEqual(g.phase, "over")
