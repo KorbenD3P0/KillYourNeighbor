@@ -473,6 +473,7 @@ class Room:
             "connected": [self.isCpu[s] is False and s in self.humanAt and self.humanAt[s].connected
                           for s in range(len(self.names))],
             "totals": list(self.totals), "wins": list(self.wins), "losingScore": self.losingScore,
+            "startEffects": self.startEffects,
             "roundPoints": self.roundPoints, "losers": list(self.losers),
             "matchWinners": list(self.matchWinners),
             "events": events,

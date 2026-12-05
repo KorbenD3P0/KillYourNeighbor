@@ -216,6 +216,13 @@ class Lobby(Base):
         lob = await default.recv("lobby")
         self.assertEqual(lob["losingScore"], 300)             # unchanged default
 
+    async def test_game_state_reports_the_start_effect_setting(self):
+        for setting in (True, False):
+            a, h = await self.host(cpus=1, startEffects=setting)
+            await a.send(t="start")
+            st = await a.recv("state")
+            self.assertIs(st["startEffects"], setting)
+
     async def test_cannot_join_after_start_and_settings_lock(self):
         a, h = await self.host(cpus=1)
         await a.send(t="start")
