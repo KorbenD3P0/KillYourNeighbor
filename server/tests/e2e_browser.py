@@ -1,0 +1,126 @@
+"""Optional end-to-end test: starts the real server and site, then drives a phone host, a desktop guest and a
+table screen through lobby, play, refresh-rejoin and results. Needs: pip install aiohttp playwright (+ a Chromium).
+   Run: KYN_CHROME=/path/to/chrome KYN_SITE_DIR=/path/to/site python3 server/tests/e2e_browser.py"""
+import subprocess, sys, time, os, json, re
+from playwright.sync_api import sync_playwright
+
+PY = sys.executable                      # needs aiohttp and playwright installed
+SH = os.environ.get("KYN_SHOTS", "/tmp/kyn-shots")
+os.makedirs(SH, exist_ok=True)
+CHROME = os.environ.get("KYN_CHROME")    # optional path to a Chromium binary
+SITE = os.environ.get("KYN_SITE_DIR")   # the folder that contains the kyn/ pages
+if not SITE:
+    sys.exit("Set KYN_SITE_DIR to the site folder that contains kyn/")
+env = dict(os.environ, KYN_DEV="1", KYN_PORT="8791")
+srv = subprocess.Popen([PY, "server.py"], cwd=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."), env=env,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+web = subprocess.Popen([sys.executable, "-m", "http.server", "8788", "--bind", "127.0.0.1", "--directory", SITE],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(1.5)
+URL = "http://localhost:8788/kyn/"
+problems = []
+def check(cond, msg):
+    print(("PASS " if cond else "FAIL ") + msg)
+    if not cond: problems.append(msg)
+
+def step(page):
+    if page.locator("#g-suitpick").is_visible():
+        page.locator("#g-suitbtns button").first.click(); return True
+    legal = page.locator("#g-hand button.legal")
+    if legal.count():
+        legal.first.click(); return True
+    if page.locator("#g-draw").is_visible() and page.locator("#g-draw").is_enabled():
+        page.locator("#g-draw").click(); return True
+    return False
+
+try:
+  with sync_playwright() as p:
+    b = p.chromium.launch(executable_path=CHROME,
+                          args=["--no-sandbox"])
+    errors = []
+    def ctx(w, h, mobile=False):
+        c = b.new_context(viewport={"width": w, "height": h}, is_mobile=mobile, has_touch=mobile)
+        pg = c.new_page()
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.on("dialog", lambda d: (errors.append("DIALOG: " + d.message), d.dismiss()))
+        return c, pg
+    cA, A = ctx(390, 844, True)
+    A.goto(URL)
+    A.fill("#host-name", "Ann"); A.select_option("#host-cpus", "0")
+    check(A.input_value("#host-losing") == "300", "losing score defaults to 300 on the host form")
+    A.fill("#host-losing", "60")
+    A.click("#host-form button[type=submit]")
+    A.wait_for_selector("#screen-lobby:not([hidden])")
+    code = A.inner_text("#lobby-code").strip()
+    check(bool(re.fullmatch(r"[A-Z]{4}", code)), f"host sees a 4-letter code ({code})")
+    check(A.input_value("#lobby-losing") == "60" and "60 points" in A.inner_text("#lobby-settings"), "host's losing score (60) shows in the lobby")
+    check(A.locator("#start-btn").is_disabled(), "start disabled with 1 human + 0 CPUs")
+    check("Need at least" in A.inner_text("#start-why"), "host told why start is disabled")
+    A.screenshot(path=f"{SH}/1-lobby-phone.png")
+
+    cB, B = ctx(1280, 800)
+    B.goto(URL + "?code=" + code.lower())
+    check(B.input_value("#join-code") == code, "invite link prefills the join code")
+    B.fill("#join-name", "<img src=x onerror=alert(1)>Bo")
+    B.click("#join-form button[type=submit]")
+    B.wait_for_selector("#screen-lobby:not([hidden])")
+    A.wait_for_function("document.querySelectorAll('#lobby-players li').length === 2")
+    names = A.locator("#lobby-players li .fw-semibold").all_inner_texts()
+    check(len(names) == 2 and "<img" in names[1], f"hostile name shown as text: {names}")
+    check(A.locator("#lobby-players img").count() == 0, "no injected elements from the name")
+    check(A.locator("#start-btn").is_enabled(), "start enabled with 2 humans, 0 CPUs")
+    check(B.locator("#start-btn").is_hidden() and B.locator("#lobby-host-controls").is_hidden(), "guest sees no host controls")
+    check("60 points" in B.inner_text("#lobby-settings"), "guest sees the losing score too")
+    A.fill("#lobby-losing", "80"); A.press("#lobby-losing", "Tab")
+    B.wait_for_function("document.getElementById('lobby-settings').textContent.includes('80 points')", timeout=5000)
+    check(True, "changing the losing score in the lobby reaches the guest")
+
+    cC, C = ctx(1600, 900)
+    C.goto(URL)
+    C.locator("summary").click()
+    C.fill("#watch-code", code)
+    C.click("#watch-form button[type=submit]")
+    C.wait_for_selector("#screen-lobby:not([hidden])")
+    check(C.locator("#start-btn").is_hidden(), "table screen has no controls")
+
+    A.click("#start-btn")
+    for pg in (A, B, C):
+        pg.wait_for_selector("#screen-game:not([hidden])")
+    check("80" in A.inner_text("#g-losing") and "80" in C.inner_text("#g-losing"), "game header and table screen show the chosen losing score")
+    check(A.locator("#g-hand button").count() >= 7 and B.locator("#g-hand button").count() >= 7, "each phone shows its own hand (7+ cards; a forced draw can add more)")
+    check(C.locator("#g-handwrap").is_hidden() and C.locator("#g-hand button").count() == 0, "table screen shows no hand")
+    # play a few moves, then screenshot each view
+    for _ in range(4):
+        step(A); step(B); time.sleep(0.15)
+    A.screenshot(path=f"{SH}/2-game-phone.png"); B.screenshot(path=f"{SH}/3-game-desktop.png"); C.screenshot(path=f"{SH}/4-table.png")
+
+    # refresh the host mid-game: they land back in the game with their hand
+    A.reload()
+    A.wait_for_selector("#screen-game:not([hidden])", timeout=8000)
+    check(A.locator("#g-hand button").count() >= 1, "refresh rejoins the game with a hand")
+
+    # play it out
+    deadline = time.time() + 90
+    while time.time() < deadline:
+        if A.locator("#g-results").is_visible() and B.locator("#g-results").is_visible(): break
+        step(A); step(B); time.sleep(0.05)
+    check(A.locator("#g-results").is_visible(), "round ends and results show")
+    check(A.locator("#g-next").is_visible() or A.locator("#g-rematch").is_visible(), "host gets the next-round / rematch button")
+    check(B.locator("#g-next").is_hidden() and B.locator("#g-rematch").is_hidden(), "guest does not")
+    A.screenshot(path=f"{SH}/5-results-phone.png"); C.screenshot(path=f"{SH}/6-table-results.png")
+    check(C.locator("#g-results").is_visible(), "table screen shows results too")
+    if A.locator("#g-next").is_visible():
+        A.click("#g-next")
+        B.wait_for_function("document.getElementById('g-results').hidden === true", timeout=8000)
+        check(B.locator("#g-hand button").count() == 7, "next round deals fresh hands")
+    check(not errors, f"no page errors or dialogs: {errors}")
+    # a wrong code gives an error, not a hang
+    cD, D = ctx(390, 700, True)
+    D.goto(URL); D.fill("#join-code", "ZZZZ"); D.fill("#join-name", "Zed"); D.click("#join-form button[type=submit]")
+    D.wait_for_selector("#toast:not([hidden])")
+    check("No open game" in D.inner_text("#toast"), "bad code shows a friendly error")
+    b.close()
+finally:
+    srv.terminate(); web.terminate()
+print("PROBLEMS:", problems)
+sys.exit(1 if problems else 0)

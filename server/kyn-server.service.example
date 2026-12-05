@@ -1,0 +1,23 @@
+# Template for a systemd unit. Replace YOUR_USER and /path/to with your own values, then:
+#   sudo cp kyn-server.service.example /etc/systemd/system/kyn-server.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now kyn-server
+[Unit]
+Description=Kill Your Neighbor online game server (WebSocket)
+After=network.target
+
+[Service]
+Type=simple
+User=YOUR_USER
+WorkingDirectory=/path/to/KillYourNeighbor/server
+Environment=KYN_HOST=127.0.0.1
+Environment=KYN_PORT=8791
+ExecStart=/usr/bin/python3 server.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
