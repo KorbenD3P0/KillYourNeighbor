@@ -182,10 +182,11 @@ def runGame(hands, deck, startingCard, humanCount, cpuCount, startEffects):
                 howMany = pendingDraw
             else:
                 howMany = 1
-            input(f"{who} can't play anything and draws {howMany} card(s).\nPress 'Enter'")
-            #use an input to make player 
+            if turn < humanCount:
+                input(f"{who} draws {howMany} card(s).\nPress Enter")
             for d in range(howMany):
                 drawCard(hands[turn], deck, lastPlayed)
+            print(f"{who} draws {howMany} card(s).")
             #drawing clears the penalty and ends the turn
             pendingDraw = 0
             penaltyFace = ""
@@ -199,10 +200,24 @@ def runGame(hands, deck, startingCard, humanCount, cpuCount, startEffects):
             print(f"{who}'s turn. Your hand: ")
             displayHand(hands[turn])
             chosen = 0
-            validPlay = False
-            while validPlay == False:
+            drewCards = False
+            turnActionSelected = False
+            while turnActionSelected == False:
+                choice = input(
+                    "\nWhich card number do you want to play, or enter D to draw? "
+                ).strip()
+                if choice.lower() == "d":
+                    howMany = pendingDraw if pendingDraw > 0 else 1
+                    for d in range(howMany):
+                        drawCard(hands[turn], deck, lastPlayed)
+                    print(f"\n{who} draws {howMany} card(s).")
+                    pendingDraw = 0
+                    penaltyFace = ""
+                    drewCards = True
+                    turnActionSelected = True
+                    continue
                 try:
-                    chosen = int(input("\nWhich card number do you want to play? "))
+                    chosen = int(choice)
                     if chosen < 1 or chosen > len(hands[turn]):
                         print(f"Pick a number from 1 to {len(hands[turn])}")
                         #The print needs to know to pick from the amount of hands that exist
@@ -213,11 +228,12 @@ def runGame(hands, deck, startingCard, humanCount, cpuCount, startEffects):
                             print(f"\n{cardName(hands[turn][chosen - 1])} can't go on {cardName(top)}.")
                         #The print statement needs to update to whatever card was played
                     else:
-                        validPlay = True
+                        turnActionSelected = True
                 except ValueError:
-                    print("Enter the number to the next card.")
-            card = hands[turn].pop(chosen - 1)
-            cardPlayed = True
+                    print("Enter a card number or D to draw.")
+            if drewCards == False:
+                card = hands[turn].pop(chosen - 1)
+                cardPlayed = True
         else:
             for i in range(len(hands[turn])):
                 if cardPlayed == False and canPlay(hands[turn][i], top, currentSuit, penaltyFace):
