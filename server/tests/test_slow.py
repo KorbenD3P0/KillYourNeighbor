@@ -21,7 +21,7 @@ from test_server import Bot
 
 
 class SlowBase(unittest.IsolatedAsyncioTestCase):
-    cfg = Config(cpu_delay=0, grace=0.3, msg_limit=100000)
+    cfg = Config(cpu_delay=0, cpu_forget=0, callout_window=0, grace=0.3, msg_limit=100000)
 
     async def asyncSetUp(self):
         self.tmp = tempfile.mkdtemp(prefix="kyn-test-")
@@ -268,7 +268,7 @@ class OneAtATime(SlowBase):
 
 
 class TurnLimit(SlowBase):
-    cfg = Config(cpu_delay=0, grace=0.3, msg_limit=100000, turn_hour=0.03)   # "12 hours" is 0.36 seconds
+    cfg = Config(cpu_delay=0, cpu_forget=0, callout_window=0, grace=0.3, msg_limit=100000, turn_hour=0.03)   # "12 hours" is 0.36 seconds
 
     async def test_an_overdue_turn_is_played_by_a_cpu_once_not_forever(self):
         a, hello, st = await self.create(seats=2, turnLimit=12)

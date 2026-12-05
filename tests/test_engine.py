@@ -153,7 +153,7 @@ class Rules(unittest.TestCase):
 
 class Privacy(unittest.TestCase):
     VIEW_KEYS = {"seat", "phase", "turn", "direction", "top", "currentSuit", "pendingDraw", "penaltyFace",
-                 "handCounts", "deckCount", "winner", "hand", "legal", "legalSuits"}
+                 "handCounts", "deckCount", "winner", "hand", "legal", "legalSuits", "calledOut"}
 
     def test_view_contains_only_own_hand(self):
         g = rigged([[H("5")], [H("6")], [H("7")]], H("8"))
@@ -230,6 +230,167 @@ class Privacy(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def knock_game():
+    """3 seats. Seat 0 plays 5H and is left with 1 card; seats 1 and 2 have plenty of Hearts to play."""
+    g = rigged([[H("5"), H("6")], [H("9"), H("3"), H("4", "Clubs")], [H("8"), H("2", "Clubs"), H("10")]], H("7"))
+    g.apply(0, {"type": "play", "index": 0})
+    return g
+
+
+class Knocking(unittest.TestCase):
+    def test_knocking_in_time_leaves_nothing_to_call_out(self):
+        g = knock_game()
+        g.knock(0)
+        g.apply(1, {"type": "play", "index": 0})
+        self.assertEqual(g.caught, [])
+        g.callout(2, 0)
+        self.assertEqual(g.drawOnly, [])
+        self.assertEqual(g.badCalls[2], 1)       # a false alarm, but the first one is free
+        self.assertEqual(len(g.hands[2]), 3)
+
+    def test_forgetting_then_being_called_out_forces_a_draw_next_turn(self):
+        g = knock_game()
+        g.apply(1, {"type": "play", "index": 0})          # next player acts: the knock deadline passes
+        self.assertEqual(g.caught, [0])
+        g.apply(2, {"type": "play", "index": 0})
+        events = g.callout(1, 0)                           # seat 0 may not have played yet: it is their turn
+        self.assertEqual([e["kind"] for e in events][:1], ["callout"])
+        self.assertTrue(events[0]["ok"])
+        self.assertEqual(g.badCalls[1], 0)                 # the caller is not penalised
+        self.assertEqual(len(g.hands[0]), 2)               # they were forced to draw at once
+        self.assertEqual(g.turn, 1)
+        self.assertEqual(g.drawOnly, [])
+
+    def test_called_out_player_cannot_play_card_and_view_has_no_legal_moves(self):
+        g = knock_game()
+        g.apply(1, {"type": "play", "index": 0})
+        g.callout(2, 0)                                    # called while it is seat 2's turn
+        self.assertEqual(g.drawOnly, [0])
+        self.assertEqual(g.view(None)["calledOut"], [0])
+        g.apply(2, {"type": "play", "index": 0})
+        # seat 0's turn: they draw automatically, never play
+        self.assertEqual(len(g.hands[0]), 2)
+        self.assertEqual(g.drawOnly, [])
+
+    def test_call_out_window_closes_when_the_offender_acts(self):
+        g = knock_game()
+        g.apply(1, {"type": "play", "index": 0})
+        g.apply(2, {"type": "play", "index": 0})
+        g.apply(0, {"type": "play", "index": 0})            # seat 0 wins with its last card; round over
+        self.assertEqual(g.phase, "over")
+        with self.assertRaises(IllegalAction):
+            g.callout(1, 0)
+
+    def test_offender_who_plays_before_being_called_out_is_safe(self):
+        g = rigged([[H("5"), H("6"), H("2", "Spades")], [H("9"), H("3"), H("4", "Clubs")], [H("8"), H("10"), H("Q")]],
+                   H("7"))
+        g.apply(0, {"type": "play", "index": 0})
+        g.apply(0 + 1, {"type": "play", "index": 0})
+        self.assertEqual(g.caught, [])                      # seat 0 still holds 2 cards, nothing was owed
+
+    def test_late_knock_does_not_undo_a_miss(self):
+        g = knock_game()
+        g.apply(1, {"type": "play", "index": 0})
+        events = g.knock(0)
+        self.assertTrue(events[0]["late"])
+        self.assertEqual(g.caught, [0])
+        g.callout(2, 0)
+        self.assertEqual(g.drawOnly, [0])
+
+    def test_simultaneous_call_outs_do_not_punish_the_second_caller(self):
+        g = knock_game()
+        g.apply(1, {"type": "play", "index": 0})
+        g.callout(2, 0)
+        g.callout(1, 0)
+        g.callout(1, 0)
+        self.assertEqual(g.badCalls, [0, 0, 0])
+
+    def test_false_calls_and_early_knocks_are_free_once_then_cost_a_card(self):
+        g = rigged([[H("5"), H("6"), H("2", "Spades")], [H("9"), H("3")], [H("8"), H("10")]], H("7"),
+                   deck=[H("A", "Clubs")] * 6)
+        g.knock(0)                                          # 3 cards: free
+        self.assertEqual(len(g.hands[0]), 3)
+        g.knock(0)                                          # second time: a penalty card
+        self.assertEqual(len(g.hands[0]), 4)
+        g.callout(1, 2)
+        self.assertEqual(len(g.hands[1]), 2)
+        events = g.callout(1, 2)
+        self.assertEqual(len(g.hands[1]), 3)
+        self.assertEqual(events[-1]["kind"], "draw")
+        self.assertEqual(events[-1]["reason"], "false_callout")
+        # nobody else can see the drawn card
+        self.assertNotIn("cards", redact(events[-1], 0))
+        self.assertIn("cards", redact(events[-1], 1))
+
+    def test_bad_targets_are_refused(self):
+        g = knock_game()
+        for bad in (0, 9, -1, "1", None, True):
+            with self.assertRaises(IllegalAction):
+                g.callout(0, bad)
+        with self.assertRaises(IllegalAction):
+            g.knock(7)
+
+    def test_drawing_counts_as_the_next_players_action(self):
+        g = rigged([[H("5"), H("6")], [H("K", "Clubs"), H("3", "Clubs")], [H("8"), H("10")]], H("7"),
+                   deck=[H("A", "Clubs")] * 6)
+        g.apply(0, {"type": "play", "index": 0})
+        self.assertEqual(g.caught, [0])      # seat 1 had nothing playable, so its forced draw was the next action
+
+    def test_view_gives_no_hint_who_is_caught(self):
+        g = knock_game()
+        before = json.dumps(g.view(2), sort_keys=True)
+        g.apply(1, {"type": "play", "index": 0})
+        after = g.view(2)
+        self.assertEqual(after["calledOut"], [])
+        self.assertNotIn("caught", json.dumps(after).lower())
+
+    def test_forced_penalty_draw_resets_knock_tracking(self):
+        g = knock_game()
+        g.apply(1, {"type": "play", "index": 0})
+        g.hands[0].append(H("9"))
+        g._resync(0)
+        self.assertEqual(g.caught, [])
+
+    def test_saves_keep_the_knock_state_and_old_saves_still_load(self):
+        g = knock_game()
+        g.apply(1, {"type": "play", "index": 0})
+        h = Game.from_dict(json.loads(json.dumps(g.to_dict())))
+        self.assertEqual(h.caught, [0])
+        h.callout(2, 0)
+        self.assertEqual(h.drawOnly, [0])
+        old = g.to_dict()
+        for key in ("knocked", "watch", "caught", "drawOnly", "badKnocks", "badCalls"):
+            del old[key]
+        self.assertEqual(Game.from_dict(old).caught, [])
+        bad = g.to_dict()
+        bad["caught"] = [99]
+        with self.assertRaises(ValueError):
+            Game.from_dict(bad)
+
+    def test_random_bot_games_with_random_table_calls_stay_consistent(self):
+        for seed in range(40):
+            rng = random.Random(seed)
+            g = new_game(rng.randint(2, 6), 1, rng=rng)
+            for _ in range(600):
+                if g.phase == "over":
+                    break
+                seat = g.turn
+                g.apply(seat, cpu.choose_action(g.view(seat)))
+                for _ in range(rng.randint(0, 2)):
+                    who = rng.randrange(g.seatCount)
+                    try:
+                        if rng.random() < 0.5:
+                            g.knock(who)
+                        else:
+                            g.callout(who, rng.randrange(g.seatCount))
+                    except IllegalAction:
+                        pass
+                for s in g.caught + g.drawOnly:
+                    self.assertTrue(0 <= s < g.seatCount)
+                total = sum(len(h) for h in g.hands) + len(g.deck) + len(g.pile)
+                self.assertEqual(total, len(build_deck(decks_needed(g.seatCount))))
 
 
 class SaveAndRestore(unittest.TestCase):

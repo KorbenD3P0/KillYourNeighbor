@@ -51,6 +51,8 @@ class Config:
     max_watchers: int = 8
     msg_limit: int = 40           # messages per 10 seconds per connection (a human never gets near this)
     slow_idle: float = 14 * 24 * 3600   # a "take your time" game nobody has touched this long is deleted
+    cpu_forget: float = 0.2       # chance a CPU forgets to knock when it reaches 1 card
+    callout_window: float = 4.0   # a CPU that forgot to knock waits this long before its next move, so people can call it out
     turn_hour: float = 3600.0     # seconds in one "hour" of a turn limit (tests shrink it)
 
 
@@ -372,10 +374,7 @@ class Room:
             seat, game = self.game.turn, self.game
             if self.isCpu[seat]:
                 raise RoomError("A CPU is already playing that seat.")
-            try:
-                game.apply(seat, choose_action(game.view(seat)))
-            except IllegalAction:
-                game.apply(seat, {"type": "draw"})
+            self._cpu_move(seat, forget=False)
             self._touch()
             await self._after_apply()
             self._wake.set()
@@ -519,6 +518,10 @@ class Room:
         async with self.lock:
             if self.stage != "round" or player.seat is None:
                 raise RoomError("No round is in progress.")
+            kind = action.get("type") if isinstance(action, dict) else None
+            if kind in ("knock", "callout"):
+                await self._table_call(player.seat, action)
+                return
             try:
                 self.game.apply(player.seat, action)
             except IllegalAction as e:
@@ -526,6 +529,40 @@ class Room:
             self._touch()
             await self._after_apply()
             self._wake.set()
+
+    async def _table_call(self, seat, action):
+        """Knock / call-out: allowed at any moment, so they do not use or reset the turn clock."""
+        game, turn = self.game, self.game.turn
+        try:
+            if action["type"] == "knock":
+                new = game.knock(seat)
+            else:
+                new = game.callout(seat, action.get("target"))
+        except IllegalAction as e:
+            raise RoomError(str(e))
+        if not new:
+            return
+        self._touch()
+        if game.turn != turn or game.phase == "over":
+            await self._after_apply()    # a call-out can make the called seat draw at once, which moves the turn
+        else:
+            self._persist()
+            await self._broadcast_state()
+        self._wake.set()
+
+    def _cpu_move(self, seat, forget):
+        """Make the move a CPU would make in `seat`. A play that leaves 1 card is followed by a knock,
+        unless this is a real CPU that rolls a lapse (`forget`)."""
+        game = self.game
+        try:
+            action = choose_action(game.view(seat))
+            game.apply(seat, action)
+        except IllegalAction:
+            action = {"type": "draw"}
+            game.apply(seat, action)   # never stall the table on a bad CPU pick
+        if action["type"] == "play" and game.phase != "over" and len(game.hands[seat]) == 1:
+            if not (forget and self.rng.random() < self.cfg.cpu_forget):
+                game.knock(seat)
 
     async def _new_round(self):
         self.game = new_game(len(self.names), self.decks, self.startEffects, self.rng)
@@ -606,13 +643,12 @@ class Room:
                                 player.autopilot = True
                     continue
                 await asyncio.sleep(self.cfg.cpu_delay)
+                if seat in game.caught:
+                    await asyncio.sleep(self.cfg.callout_window)   # a chance to be called out first
                 async with self.lock:
                     if self.stage != "round" or game is not self.game or game.turn != seat:
                         continue
-                    try:
-                        game.apply(seat, choose_action(game.view(seat)))
-                    except IllegalAction:
-                        game.apply(seat, {"type": "draw"})   # never stall the table on a bad CPU pick
+                    self._cpu_move(seat, forget=self.isCpu[seat])
                     self._touch()
                     await self._after_apply()
         except asyncio.CancelledError:

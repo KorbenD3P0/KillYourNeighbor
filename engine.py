@@ -14,6 +14,16 @@ Actions:
     {"type": "play", "index": i}      play the card at position i of your own hand
     {"type": "draw"}                  draw (the owed penalty cards if any, otherwise 1) and end the turn
     {"type": "suit", "suit": "Hearts"}  choose the suit after playing a Jack (or a starting Jack)
+
+Table calls, which are NOT turn-bound (any seat may make them at any moment of a round):
+    knock(seat)                 knock on the table. Required when a play leaves you with 1 card
+    callout(caller, target)     accuse `target` of not knocking at 1 card
+
+The knock rule: play down to 1 card and you must knock before the next player acts (plays or draws).
+Miss that and you are "caught" until you act again. A call-out against a caught seat makes that seat's
+next turn draw-only. Nothing in view() says who is caught: noticing is the players' job.
+A knock with more than 1 card, or a call-out of someone who is not caught, is free the first time in a
+round and costs the offender a penalty card each time after that.
 """
 import random
 
@@ -129,6 +139,20 @@ def describe_event(event, name, viewer=None, fmt=cardText):
         return "A King! The direction of play reverses!"
     if kind == "suit_chosen":
         return f"{who} changed the suit to {event['suit']}"
+    if kind == "knock":
+        return f"{who} knocks on the table."
+    if kind == "callout":
+        target = name(event["target"])
+        if event["ok"]:
+            return f"{who} calls out {target}: no knock! {target}'s next turn is draw-only."
+        return f"{who} calls out {target}, but there was nothing to call out."
+    if kind == "draw" and event.get("reason"):
+        why = "knocked with more than one card" if event["reason"] == "false_knock" \
+            else "made a false call-out"
+        text = f"{who} {why} and draws a penalty card."
+        if event.get("cards"):
+            text += " (" + ", ".join(fmt(c) for c in event["cards"]) + ")"
+        return text
     if kind == "draw":
         text = f"{who} draws {event['count']} card(s)."
         if event.get("cards"):
@@ -168,12 +192,22 @@ class Game:
         self.events = []             # full history; use view_events() to read it
         self._advanceAfterSuit = True
         self._stalled = 0            # consecutive turns where nothing could be drawn
+        self._init_knock()
 
         if startEffects in (True, "y", "Y"):
             self._applyStartEffects(startingCard)
         self._emit("start", card=startingCard, front=True)
         if self.phase == "play":
             self._settle()
+
+    def _init_knock(self):
+        n = self.seatCount
+        self.knocked = [False] * n   # has this seat knocked since reaching 1 card
+        self.watch = None            # seat that just reached 1 card, whose knock deadline is the next action
+        self.caught = []             # seats whose deadline passed without a knock (can be called out)
+        self.drawOnly = []           # called-out seats: their next turn may only draw
+        self.badKnocks = [0] * n     # knocks made with more than 1 card
+        self.badCalls = [0] * n      # call-outs of someone who was not caught
 
     # ---- public API
 
@@ -199,14 +233,84 @@ class Game:
             self._advanceAfterSuit = True
             self._settle()
         elif kind == "draw":
+            self._actionTaken(seat)
             self._doDraw(seat)
             self._nextTurn(0)
             self._settle()
         elif kind == "play":
+            if seat in self.drawOnly:
+                raise IllegalAction("You were called out for not knocking: this turn you can only draw.")
             self._doPlay(seat, action.get("index"))
         else:
             raise IllegalAction("Unknown action.")
         return self.events[mark:]
+
+    def knock(self, seat):
+        """Knock on the table. Returns the new events."""
+        self._check_call(seat)
+        mark = len(self.events)
+        count = len(self.hands[seat])
+        if count == 1:
+            if self.knocked[seat]:
+                return []
+            self.knocked[seat] = True
+            self._emit("knock", seat=seat, late=seat in self.caught)
+        else:
+            self._emit("knock", seat=seat, late=False)
+            self.badKnocks[seat] += 1
+            if self.badKnocks[seat] > 1:
+                self._penaltyCard(seat, "false_knock")
+        return self.events[mark:]
+
+    def callout(self, caller, target):
+        """Accuse `target` of not knocking. Returns the new events."""
+        self._check_call(caller)
+        if not isinstance(target, int) or isinstance(target, bool) or not 0 <= target < self.seatCount \
+                or target == caller:
+            raise IllegalAction("Pick another player.")
+        mark = len(self.events)
+        if target in self.drawOnly:
+            return []                    # somebody was a moment quicker: not a false alarm, nothing to do
+        if target in self.caught:
+            self.caught.remove(target)
+            self.drawOnly.append(target)
+            self._emit("callout", seat=caller, target=target, ok=True)
+            self._settle()               # if it is already their turn, they draw right now
+        else:
+            self._emit("callout", seat=caller, target=target, ok=False)
+            self.badCalls[caller] += 1
+            if self.badCalls[caller] > 1:
+                self._penaltyCard(caller, "false_callout")
+        return self.events[mark:]
+
+    def _check_call(self, seat):
+        if self.phase == "over":
+            raise IllegalAction("The round is over.")
+        if not isinstance(seat, int) or isinstance(seat, bool) or not 0 <= seat < self.seatCount:
+            raise IllegalAction("Bad seat.")
+
+    def _penaltyCard(self, seat, reason):
+        drawn = self._drawCards(seat, 1)
+        self._emit("draw", seat=seat, count=len(drawn), cards=drawn, forced=True, reason=reason)
+
+    def _actionTaken(self, seat):
+        """`seat` is about to play or draw: that closes other seats' knock deadlines and its own call-out window."""
+        if self.watch is not None and self.watch != seat and not self.knocked[self.watch]:
+            if self.watch not in self.caught:
+                self.caught.append(self.watch)
+        if self.watch != seat:
+            self.watch = None
+        if seat in self.caught:
+            self.caught.remove(seat)
+
+    def _resync(self, seat):
+        """A seat that no longer holds exactly 1 card has nothing left to knock about."""
+        if len(self.hands[seat]) != 1:
+            self.knocked[seat] = False
+            if self.watch == seat:
+                self.watch = None
+            if seat in self.caught:
+                self.caught.remove(seat)
 
     def view(self, seat):
         """What `seat` (a number, or None for the shared table screen) is allowed to know."""
@@ -223,13 +327,16 @@ class Game:
             "handCounts": [len(h) for h in self.hands],
             "deckCount": len(self.deck),
             "winner": self.winner,
+            "calledOut": list(self.drawOnly),
         }
         if seat is not None:
             hand = self.hands[seat]
             v["hand"] = [list(c) for c in hand]
-            if seat == self.turn and self.phase == "play":
+            if seat == self.turn and self.phase == "play" and seat not in self.drawOnly:
                 v["legal"] = [i for i, c in enumerate(hand)
                               if canPlay(c, top, self.currentSuit, self.penaltyFace)]
+            elif seat == self.turn and self.phase == "play":
+                v["legal"] = []
             if seat == self.turn and self.phase == "choose_suit":
                 v["legalSuits"] = list(SUITS)
         return v
@@ -246,6 +353,9 @@ class Game:
             "pendingDraw": self.pendingDraw, "penaltyFace": self.penaltyFace,
             "phase": self.phase, "winner": self.winner, "events": self.events,
             "advanceAfterSuit": self._advanceAfterSuit, "stalled": self._stalled,
+            "knocked": list(self.knocked), "watch": self.watch, "caught": list(self.caught),
+            "drawOnly": list(self.drawOnly), "badKnocks": list(self.badKnocks),
+            "badCalls": list(self.badCalls),
             "rng": [state[0], list(state[1]), state[2]],
         }
 
@@ -263,6 +373,21 @@ class Game:
         g.events = data["events"]
         g._advanceAfterSuit, g._stalled = data["advanceAfterSuit"], data["stalled"]
         if g.phase not in ("play", "choose_suit", "over") or not g.pile or not 0 <= g.turn < g.seatCount:
+            raise ValueError("damaged game")
+        g._init_knock()                  # games saved before the knock rule simply start with none pending
+        n = g.seatCount
+        for key, attr in (("knocked", "knocked"), ("badKnocks", "badKnocks"), ("badCalls", "badCalls")):
+            if key in data:
+                if not isinstance(data[key], list) or len(data[key]) != n:
+                    raise ValueError("damaged game")
+                setattr(g, attr, list(data[key]))
+        for key in ("caught", "drawOnly"):
+            vals = data.get(key, [])
+            if not isinstance(vals, list) or any(not isinstance(x, int) or not 0 <= x < n for x in vals):
+                raise ValueError("damaged game")
+            setattr(g, key, list(vals))
+        g.watch = data.get("watch")
+        if g.watch is not None and (not isinstance(g.watch, int) or not 0 <= g.watch < n):
             raise ValueError("damaged game")
         g.rng = random.Random()
         r = data["rng"]
@@ -318,6 +443,7 @@ class Game:
             card = self.deck.pop(self.rng.randrange(len(self.deck)))
             self.hands[seat].append(card)
             drawn.append(card)
+        self._resync(seat)
         return drawn
 
     def _doDraw(self, seat, forced=False):
@@ -326,14 +452,18 @@ class Game:
         self._emit("draw", seat=seat, count=len(drawn), cards=drawn, forced=forced)
         self.pendingDraw = 0
         self.penaltyFace = ""
+        if seat in self.drawOnly:
+            self.drawOnly.remove(seat)
         return drawn
 
     def _settle(self):
         """A seat with no legal card must draw; keep going until someone can actually act."""
         while self.phase == "play":
             top = self.pile[-1]
-            if hasLegalCard(self.hands[self.turn], top, self.currentSuit, self.penaltyFace):
+            if self.turn not in self.drawOnly and \
+                    hasLegalCard(self.hands[self.turn], top, self.currentSuit, self.penaltyFace):
                 return
+            self._actionTaken(self.turn)
             drawn = self._doDraw(self.turn, forced=True)
             self._nextTurn(0)
             self._stalled = self._stalled + 1 if len(drawn) == 0 else 0
@@ -358,6 +488,7 @@ class Game:
                 raise IllegalAction(f"Only a {self.penaltyFace} can stack on a {self.penaltyFace}.")
             raise IllegalAction(f"{cardText(card)} can't go on {cardText(top)}.")
 
+        self._actionTaken(seat)
         hand.pop(index)
         self.pile.append(card)
         self._stalled = 0
@@ -378,6 +509,10 @@ class Game:
             self.winner = seat
             self._emit("round_over", seat=seat)
             return
+
+        if len(hand) == 1:
+            self.knocked[seat] = False
+            self.watch = seat            # must knock before the next player acts
 
         skip = 0
         if card[0] == "4":

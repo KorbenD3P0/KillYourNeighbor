@@ -13,7 +13,7 @@ own seat's view (own hand plus public facts).
 ## Protocol (JSON)
 Client to server: `create {name, code?, cpus?, startEffects?, losingScore?, decks?, mode?, seats?, turnLimit?}`, `join {code, name}`, `rejoin {code, token}`,
 `claim {code, key, name}` (take an open seat in a take-your-time game), `watch {code}` (table screen: public view only), then `config {cpus?, startEffects?, losingScore?, decks?}`, `start`,
-`act {action}` (`{"type":"play","index":i}` / `{"type":"draw"}` / `{"type":"suit","suit":"Hearts"}`),
+`act {action}` (`{"type":"play","index":i}` / `{"type":"draw"}` / `{"type":"suit","suit":"Hearts"}`; also, at any time and not turn-bound, `{"type":"knock"}` and `{"type":"callout","target":seat}`),
 `next`, `rematch`, `kick {seat}`, `skip`, `reissue {seat}`, `leave`, `ping`. In a live game only the host may config/start/kick/next/rematch; `skip` and `reissue` are host-only take-your-time tools.
 Server to client: `hello` (carries the private token, sent once), `lobby`, `state`, `watching`, `error`,
 `kicked`, `left`, `replaced`, `closed`, `pong`.
@@ -47,3 +47,13 @@ For friends who cannot all be online at once: play a turn, close the page, come 
 
 Settings: `KYN_DATA_DIR` (saved games; default `server/data`), `KYN_HOST`, `KYN_PORT` (default 127.0.0.1:8791), `KYN_ALLOWED_ORIGINS` (comma list of site origins that may connect).
 Put it behind a TLS-terminating proxy or tunnel for real use. `kyn-server.service.example` is a systemd template.
+
+## The knock rule
+Play down to 1 card and you must knock before the next player plays or draws. A player who didn't is "caught"
+until they act again; a call-out against a caught player makes that player's next turn draw-only (at once if it is
+already their turn). The state never says who is caught, so noticing is the players' job; the Knock and "Did not knock"
+buttons are always on screen. A knock with more than 1 card, or a call-out of someone who isn't caught, is free the
+first time in a round and costs the offender a penalty card each time after. CPUs knock, except for a
+`Config.cpu_forget` (default 20%) chance of a lapse; a lapsing CPU waits `Config.callout_window` seconds (4 s) before
+its next move so people can call it out. A CPU playing for an absent person (autopilot, host Skip, turn limit) never forgets.
+Engine: `Game.knock(seat)`, `Game.callout(caller, target)`; the state is saved with the game.

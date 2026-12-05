@@ -63,7 +63,7 @@ async def autoplay(bot, timeout=20):
 
 
 class Base(unittest.IsolatedAsyncioTestCase):
-    cfg = Config(cpu_delay=0, grace=0.3, msg_limit=100000)   # bots play far faster than people
+    cfg = Config(cpu_delay=0, cpu_forget=0, callout_window=0, grace=0.3, msg_limit=100000)   # bots play far faster than people
     dev = True
 
     async def asyncSetUp(self):

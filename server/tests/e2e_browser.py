@@ -91,6 +91,16 @@ try:
     check("80" in A.inner_text("#g-losing") and "80" in C.inner_text("#g-losing"), "game header and table screen show the chosen losing score")
     check(A.locator("#g-hand button").count() >= 7 and B.locator("#g-hand button").count() >= 7, "each phone shows its own hand (7+ cards; a forced draw can add more)")
     check(C.locator("#g-handwrap").is_hidden() and C.locator("#g-hand button").count() == 0, "table screen shows no hand")
+    # the knock rule: both buttons are on screen all the time, whether or not anything is owed
+    check(A.locator("#g-knock").is_visible() and A.locator("#g-knock").is_enabled(), "Knock button is always present next to Draw")
+    check(A.locator("#g-seats button:has-text('Did not knock')").count() >= 1, "every other player has a 'Did not knock' button")
+    check(C.locator("#g-seats button:has-text('Did not knock')").count() == 0 and C.locator("#g-knock").is_hidden(), "table screen has neither button")
+    A.click("#g-knock")
+    A.wait_for_function("document.querySelector('#g-log').innerText.includes('knocks on the table')", timeout=5000)
+    check(True, "knocking shows in the log for everyone")
+    A.locator("#g-seats button:has-text('Did not knock')").first.click()
+    A.wait_for_function("document.querySelector('#g-log').innerText.includes('nothing to call out')", timeout=5000)
+    check(A.locator("#toast").is_hidden(), "a call-out with nothing to call out is a quiet no-op, not an error")
     # play a few moves, then screenshot each view
     for _ in range(4):
         step(A); step(B); time.sleep(0.15)
