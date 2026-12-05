@@ -113,10 +113,10 @@ def runGame(hands, deck, startingCard, humanCount, cpuCount, startEffects):
 
     if startEffects == "y":     #if effects active, a 2 or Joker is valid if first card
         if startingCard[0] == "2":
-            pendingDraw = +2
+            pendingDraw = 2
             penaltyFace = "2"
         elif startingCard[0] == "Joker":
-            pendingDraw = +5
+            pendingDraw = 5
             penaltyFace = "Joker"
         elif startingCard[0] == "4":
             print("The starting 4 skips the first player!")
@@ -249,7 +249,7 @@ def runGame(hands, deck, startingCard, humanCount, cpuCount, startEffects):
                 pendingDraw = pendingDraw + 2
                 penaltyFace = "2"
             elif card[0] == "Joker":
-                pendingDraw = + 5
+                pendingDraw = pendingDraw + 5
                 penaltyFace = "Joker"            
             print(f"\n{who} played {cardName(card)}. Cards left: {len(hands[turn])}")
             
