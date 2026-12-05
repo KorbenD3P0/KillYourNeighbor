@@ -51,12 +51,17 @@ def getSetup():
             print("Invalid response! Try entering numbers.")
     print(f"You chose {BLUE}{humanCount}{RESET} human player(s).\n")
 
+    #A lone human needs at least 1 CPU to have an opponent; with 2+ humans, 0 CPUs is fine
+    minCpu = 1 if humanCount == 1 else 0
     cpuCount = 0
     validInput = False
     while validInput == False:
         try:
-            cpuCount = int(input(YELLOW+"How many CPU friends are we playing with? \n"+RESET))
-            if cpuCount >= 1:
+            if minCpu == 0:
+                cpuCount = int(input(YELLOW+"How many CPU friends are we playing with? (0 is fine with this many humans) \n"+RESET))
+            else:
+                cpuCount = int(input(YELLOW+"How many CPU friends are we playing with? \n"+RESET))
+            if cpuCount >= minCpu:
                 validInput = True
             else:
                 print("You need at least 1 CPU to play against!")
