@@ -8,9 +8,9 @@ from gameLoop import runGame #Import the main function running the game loop
 from output import input, print
 
 print(LIME+"\nWelcome to Kill Your Neighbor! "+RESET+"I'll be teaching you a card game and some basic python code.")
-input(f"Press {RED}enter{RESET} to continue...\n")
+input(f"Press {RED}enter/return{RESET} to continue...\n")
 print(f"These messages are displayed via the {YELLOW}'print'{RESET}, function, like {YELLOW}print{RESET}(\"Hello, World!\")")
-input(f"Press {YELLOW}enter{RESET} to continue...\n")
+input(f"Press {YELLOW}enter/return{RESET} to continue...\n")
 print(f"A {BLUE}'constant'{RESET} is a (usually capitalized) value defined once at the top that the program never changes, like suits and faces.\nExample: "+BLUE+"SUITS = [\"Hearts\", \"Diamonds\", \"Clubs\", \"Spades\"]"+RESET)
 input(f"{GREEN}...{RESET}\n")
 print(f"Hand size ({BLUE}7 per player{RESET}) and the losing score ({BLUE}{LOSING_SCORE}{RESET}) are also both defined as {BLUE}constants{RESET}.\n")
