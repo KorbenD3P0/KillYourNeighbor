@@ -25,12 +25,19 @@ def check(cond, msg):
 
 def step(page):
     if page.locator("#g-suitpick").is_visible():
-        page.locator("#g-suitbtns button").first.click(); return True
-    legal = page.locator("#g-hand button.legal")
-    if legal.count():
-        legal.first.click(); return True
-    if page.locator("#g-draw").is_visible() and page.locator("#g-draw").is_enabled():
-        page.locator("#g-draw").click(); return True
+        try:
+            page.locator("#g-suitbtns button").first.click(timeout=2000)
+        except Exception:
+            return False                      # the panel closed between looking and clicking
+        return True
+    try:
+        legal = page.locator("#g-hand button.legal")
+        if legal.count():
+            legal.first.click(timeout=2000); return True
+        if page.locator("#g-draw").is_visible() and page.locator("#g-draw").is_enabled():
+            page.locator("#g-draw").click(timeout=2000); return True
+    except Exception:
+        pass                                  # the screen changed between looking and clicking; try again next time
     return False
 
 try:
@@ -149,9 +156,9 @@ try:
     check(H.locator("#g-invite-list li").count() == 1 and H.locator("#g-return").is_visible(), "host sees one invite and the come-back note")
     check(H.locator("#g-hand button").count() >= 7, "host holds a hand straight away, before anyone has joined")
     H.screenshot(path=f"{SH}/7-slow-host-phone.png")
-    H.click("#g-invite-list button:has-text('Copy invite link')")
+    H.click("#g-share-copy")
     link = H.evaluate("navigator.clipboard.readText()")
-    check("code=" in link and "key=" in link, "host can copy an invite link")
+    check("code=" in link and "key=" in link, "host can copy the one link for everyone")
     cG, G = slow_ctx(1100, 800)
     G.goto(link)
     G.wait_for_selector("#screen-claim:not([hidden])")

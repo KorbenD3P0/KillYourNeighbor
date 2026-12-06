@@ -132,6 +132,7 @@ class Room:
         self.turnLimit = 0          # slow mode: hours before a CPU plays an overdue turn (0 = wait forever)
         self.turnStart = None       # slow mode: wall-clock time the current turn began
         self.invites = {}           # slow mode: seat -> secret invite key, for seats nobody has claimed yet
+        self.shareKey = None        # slow mode: one key that takes the next open seat, for a link to hand to a group
         self.touched_wall = time.time()
         self.cfg = cfg
         self.rng = rng or random.Random()
@@ -162,6 +163,13 @@ class Room:
         self.closed = False
 
     # ------------------------------------------------------------ plumbing
+
+    def _sync_share(self):
+        """The group link exists exactly while some seat is open."""
+        if not self.invites:
+            self.shareKey = None
+        elif self.shareKey is None:
+            self.shareKey = secrets.token_urlsafe(18)
 
     def _touch(self):
         self.touched = time.monotonic()
@@ -257,6 +265,7 @@ class Room:
             self.isCpu = [False] * seats + [True] * cpus
             self.humanAt = {0: host}
             self.invites = {i: secrets.token_urlsafe(18) for i in range(1, seats)}
+            self._sync_share()
             self.totals = [0] * (seats + cpus)
             self.wins = [0] * (seats + cpus)
             self.roundNo = 0
@@ -274,11 +283,14 @@ class Room:
                 for s, k in self.invites.items():
                     if hmac.compare_digest(k, key):
                         seat = s
+                if seat is None and self.shareKey and self.invites and hmac.compare_digest(self.shareKey, key):
+                    seat = min(self.invites)        # the group link: next open seat, first come first served
             if self.mode != "slow" or seat is None:
                 raise RoomError(BAD_INVITE)
             player = Player(self._unique_name(clean_name(name)))
             player.seat = seat
             del self.invites[seat]
+            self._sync_share()
             self.players.append(player)
             self.humanAt[seat] = player
             self.names[seat] = player.name
@@ -384,6 +396,13 @@ class Room:
         The previous holder is signed out, and the seat shows as open to everyone until it is claimed."""
         async with self.lock:
             self._need_host(player)
+            if seat == "share":
+                if self.mode != "slow" or not self.invites:
+                    raise RoomError("There is no group link to replace.")
+                self.shareKey = secrets.token_urlsafe(18)    # the old group link stops working; seated players are untouched
+                self._touch()
+                await self._send_presence()
+                return
             target = self.humanAt.get(seat) if isinstance(seat, int) and not isinstance(seat, bool) else None
             if self.mode != "slow" or target is None or target is player or self.stage == "lobby":
                 raise RoomError("Pick another player's seat to reset.")
@@ -395,6 +414,7 @@ class Room:
             del self.humanAt[seat]
             self.names[seat] = f"Seat {seat + 1}"
             self.invites[seat] = secrets.token_urlsafe(18)
+            self._sync_share()
             self._touch()
             if client is not None:
                 await self._send(client, {"t": "kicked", "msg": "The host reset your seat."})
@@ -408,6 +428,7 @@ class Room:
             self._need_host(player)
             if self.mode == "slow" and seat in self.invites and not isinstance(seat, bool):
                 del self.invites[seat]                      # an invitation nobody used: a CPU takes the seat
+                self._sync_share()
                 self.isCpu[seat] = True
                 self.names[seat] = f"Seat {seat + 1} (CPU)"
                 self._touch()
@@ -705,6 +726,7 @@ class Room:
         # invitation keys go to the host only, and only for seats nobody has claimed (they are single-use)
         if state["host"] and self.invites:
             state["invites"] = {str(seat): key for seat, key in self.invites.items()}
+            state["shareKey"] = self.shareKey
         return state
 
     def _seconds_left(self):
@@ -744,6 +766,7 @@ class Room:
             "losers": self.losers, "matchWinners": self.matchWinners,
             "players": [{"name": p.name, "token": p.token, "host": p.host, "seat": p.seat} for p in self.players],
             "invites": {str(k): v for k, v in self.invites.items()},
+            "shareKey": self.shareKey,
             "touched": self.touched_wall,
             "game": self.game.to_dict() if self.game is not None else None,
         }
@@ -778,6 +801,10 @@ class Room:
         room.invites = {int(k): v for k, v in data["invites"].items()}
         if any(not 0 <= k < n or not isinstance(v, str) for k, v in room.invites.items()):
             raise ValueError("bad invites")
+        room.shareKey = data.get("shareKey")
+        if room.shareKey is not None and not isinstance(room.shareKey, str):
+            raise ValueError("bad invites")
+        room._sync_share()
         room._cursor = len(room.game.events)
         room.touched_wall = float(data["touched"])
         room.turnStart = time.time()      # downtime must not count against anyone's turn

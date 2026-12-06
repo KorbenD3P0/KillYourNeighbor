@@ -57,3 +57,9 @@ first time in a round and costs the offender a penalty card each time after. CPU
 `Config.cpu_forget` (default 20%) chance of a lapse; a lapsing CPU waits `Config.callout_window` seconds (4 s) before
 its next move so people can call it out. A CPU playing for an absent person (autopilot, host Skip, turn limit) never forgets.
 Engine: `Game.knock(seat)`, `Game.callout(caller, target)`; the state is saved with the game.
+
+## One link for the group (take your time)
+The host's `state` carries `shareKey` as well as the per-seat `invites`. `claim` with the share key takes the lowest open
+seat, so one link in a group chat fills the table in arrival order; per-seat keys still reserve a particular seat. The
+share key exists only while a seat is open, is saved with the game, and the host can replace it with `reissue {seat:"share"}`.
+Wrong keys of either kind count against the per-IP guess limit.
