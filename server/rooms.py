@@ -37,6 +37,8 @@ TURN_LIMITS = (0, 12, 24, 72)              # hours a "take your time" player may
 CHAT_MAX = 200                             # characters in one chat message
 CHAT_KEEP = 100                            # messages remembered per game (so a returning player can catch up)
 CHAT_BURST, CHAT_WINDOW = 6, 10.0          # at most this many messages per player per this many seconds
+EMOTES = ("clap", "wince", "toast", "laugh", "angel", "fire", "zzz", "gg")     # one-tap reactions; the clients draw them
+EMOTE_BURST, EMOTE_WINDOW = 4, 8.0         # at most this many reactions per player per this many seconds
 NOT_OPEN = "No open game with that code (it may be full or already started)."
 BAD_INVITE = "That invitation isn't valid. It may already have been used; ask the host for a new link."
 
@@ -138,6 +140,7 @@ class Player:
         self.autopilot = False
         self.gone_at = None
         self.chat_times = collections.deque()
+        self.emote_times = collections.deque()
         self.muted = False          # the host silenced this player's chat
         self.profile = None         # id of the profile this person proved they own (see profiles.py), or None for a guest
         self.devices = []           # phone notification tokens registered for this seat (see push.py); saved with the game
@@ -600,6 +603,30 @@ class Room:
             msg = self._add_chat(player.name, text, seat=player.seat)
             self._touch()
             await self._broadcast_chat(msg)
+
+    async def emote_say(self, player, emote):
+        """A one-tap reaction from a seated player, shown at their seat to everyone at the table and any table screen.
+        Nothing is stored and it does not count as activity, so reactions never keep a room alive or fill the chat log."""
+        async with self.lock:
+            if emote not in EMOTES:
+                raise RoomError("Unknown reaction.")
+            if self.chatOff:
+                raise RoomError("The host turned chat off.")
+            if player.muted:
+                raise RoomError("The host has muted you.")
+            now = time.monotonic()
+            q = player.emote_times
+            while q and now - q[0] > EMOTE_WINDOW:
+                q.popleft()
+            if len(q) >= EMOTE_BURST:
+                raise RoomError("Slow down a little.")
+            q.append(now)
+            out = {"t": "emote", "seat": player.seat, "name": player.name, "emote": emote}
+            for p in list(self.players):
+                if p.client:
+                    await self._send(p.client, out)
+            for w in list(self.watchers):
+                await self._send(w, out)
 
     async def _broadcast_chat(self, msg, except_client=None):
         out = {"t": "chat", **msg}

@@ -514,6 +514,8 @@ async def dispatch(app, client, data):
         await room.rematch(player)
     elif t == "chat":
         await room.chat_say(player, data.get("text"))
+    elif t == "emote":
+        await room.emote_say(player, data.get("emote"))
     elif t == "mute":
         await room.mute(player, data.get("seat"), data.get("on", True))
     elif t == "chatoff":

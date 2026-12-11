@@ -14,8 +14,8 @@ own seat's view (own hand plus public facts).
 Client to server: `create {name, code?, cpus?, startEffects?, losingScore?, decks?, mode?, seats?, turnLimit?}`, `join {code, name}`, `rejoin {code, token}`,
 `claim {code, key, name}` (take an open seat in a take-your-time game), `watch {code}` (table screen: public view only), then `config {cpus?, startEffects?, losingScore?, decks?}`, `start`,
 `act {action}` (`{"type":"play","index":i}` / `{"type":"draw"}` / `{"type":"suit","suit":"Hearts"}`; also, at any time and not turn-bound, `{"type":"knock"}` and `{"type":"callout","target":seat}`),
-`chat {text}`, `renew {seat}`, `mute {seat, on}`, `chatoff {off}`, `next`, `rematch`, `kick {seat}`, `skip`, `reissue {seat}`, `leave`, `ping`, `games {games}`, `profile_new {name}`, `profile_get {id, secret, limit?, before?}`, `profile_rename {id, secret, name}`, `profile_delete {id, secret}` (these five work in or out of a room) and, in a room, `bind {id, secret}` (see Profiles below). In a live game only the host may config/start/kick/next/rematch; `skip` and `reissue` are host-only take-your-time tools.
-Server to client: `hello` (carries the private token, sent once), `lobby`, `state`, `chat`, `chatlog`, `watching`, `error`,
+`chat {text}`, `emote {emote}`, `renew {seat}`, `mute {seat, on}`, `chatoff {off}`, `next`, `rematch`, `kick {seat}`, `skip`, `reissue {seat}`, `leave`, `ping`, `games {games}`, `profile_new {name}`, `profile_get {id, secret, limit?, before?}`, `profile_rename {id, secret, name}`, `profile_delete {id, secret}` (these five work in or out of a room) and, in a room, `bind {id, secret}` (see Profiles below). In a live game only the host may config/start/kick/next/rematch; `skip` and `reissue` are host-only take-your-time tools.
+Server to client: `hello` (carries the private token, sent once), `lobby`, `state`, `chat`, `chatlog`, `watching`, `emote`, `error`,
 `kicked`, `left`, `replaced`, `closed`, `games`, `profile`, `profile_deleted`, `bound`, `pong`.
 
 ## Rules of the room
@@ -162,3 +162,10 @@ oldest is dropped). A token Google reports as dead is forgotten. Tokens are save
 Sending uses Firebase Cloud Messaging with a Google service account. Put its JSON key at `fcm-service-account.key` inside `KYN_DATA_DIR`
 (mode `600`; the name deliberately does not end in `.json`, so saved-game loading ignores it), or set `KYN_FCM_SERVICE_ACCOUNT` to a path. Without it `push_status` says `enabled: false` and registrations are refused, so apps never promise a
 notification the server can't send. Needs the `cryptography` package.
+
+## Emotes
+`emote {emote}` is a one-tap reaction from a seated player; everyone at the table, and any table screen, gets
+`emote {seat, name, emote}` (`seat` is null in the lobby, before seats are dealt; `name` always says who). `emote` must be one of `EMOTES` in
+`rooms.py` (`clap`, `wince`, `toast`, `laugh`, `angel`, `fire`, `zzz`, `gg`); the clients draw the picture. The chat rules apply: a table screen
+cannot react, a muted player cannot, and the host turning chat off turns reactions off too. At most 4 per player per 8 seconds. Nothing is
+stored and a reaction does not count as room activity, so it never fills the chat log or keeps an idle room open.
