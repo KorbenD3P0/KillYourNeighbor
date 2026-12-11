@@ -71,6 +71,8 @@ data class UiState(
     val push: PushState = PushState(),
     /** True while this screen is only watching a table (no seat, no hand): the big-screen view. */
     val watching: Boolean = false,
+    /** Reactions on show right now, oldest first. */
+    val reactions: List<Reaction> = emptyList(),
 )
 
 /** A one-time message for a snackbar; [id] changes so the same text can show twice. */
@@ -106,6 +108,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var lastTurnMine = false
     private var chatOpen = false
     private var noticeId = 0L
+    private var reactionId = 0L
     private val popupQueue = ArrayDeque<Popup>()
     private var popupJob: Job? = null
 
@@ -423,7 +426,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         watchCode = null; watchPending = false
         rejoining = false
         popupQueue.clear(); popupJob?.cancel(); popupJob = null
-        _ui.update { it.copy(lobby = null, game = null, chat = emptyList(), log = emptyList(), hidden = emptySet(), unread = 0, reconnecting = false, popup = null, busy = false, watching = false) }
+        _ui.update { it.copy(lobby = null, game = null, chat = emptyList(), log = emptyList(), hidden = emptySet(), unread = 0, reconnecting = false, popup = null, busy = false, watching = false, reactions = emptyList()) }
         showTitle()
     }
 
@@ -571,6 +574,20 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissPopup() { popupJob?.cancel(); popupJob = null; _ui.update { it.copy(popup = null) }; pumpPopups() }
 
+    /** Send a one-tap reaction. The server rate-limits it and answers an error if chat is off or we are muted. */
+    fun react(emote: String) = send("t" to "emote", "emote" to emote)
+
+    private fun showReaction(m: ServerMessage.EmoteSeen) {
+        val e = Emotes.find(m.emote) ?: return
+        if (m.name in _ui.value.hidden) return                  // someone hidden in table talk stays hidden here too
+        val r = Reaction(++reactionId, m.seat, m.name, e)
+        _ui.update { it.copy(reactions = (it.reactions.filter { x -> !(x.name == r.name) } + r).takeLast(8)) }   // a new one replaces that player's last
+        viewModelScope.launch {
+            delay(if (_ui.value.watching) 5000 else 3500)
+            _ui.update { it.copy(reactions = it.reactions.filter { x -> x.id != r.id }) }
+        }
+    }
+
     fun toggleHidden(name: String) = _ui.update { it.copy(hidden = if (name in it.hidden) it.hidden - name else it.hidden + name) }
 
     fun chatVisible(open: Boolean) {
@@ -600,7 +617,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         popupQueue.clear(); popupJob?.cancel(); popupJob = null
         _ui.update {
             it.copy(lobby = null, game = null, chat = emptyList(), log = emptyList(), hidden = emptySet(), unread = 0,
-                reconnecting = false, popup = null, invite = null, busy = false, watching = false)
+                reconnecting = false, popup = null, invite = null, busy = false, watching = false, reactions = emptyList())
         }
         showTitle()
         if (msg != null) notice(msg)
@@ -616,6 +633,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.value.profile?.let { p -> send("t" to "bind", "id" to p.id, "secret" to p.secret) }
                 _ui.update { it.copy(busy = false, invite = null) }
             }
+            is ServerMessage.EmoteSeen -> showReaction(m)
             ServerMessage.Watching -> { watchPending = false; _ui.update { it.copy(watching = true, busy = false) } }
             is ServerMessage.Lobby -> {
                 quietNext = false          // the next state is a round starting, which is news
