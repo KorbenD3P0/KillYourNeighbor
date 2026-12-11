@@ -20,6 +20,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,6 +49,9 @@ fun TitleScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifier) {
         Text("Kill Your Neighbor", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold)
         Text("Shed your cards before your neighbors shed theirs.", style = MaterialTheme.typography.bodyLarge)
         Button(vm::showHome, Modifier.fillMaxWidth()) { Text("New game or join with a code") }
+        OutlinedButton(vm::showProfile, Modifier.fillMaxWidth()) {
+            Text(if (ui.profile != null) "Profile: ${ui.profile.name}" else "Profile and game history")
+        }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Your games", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

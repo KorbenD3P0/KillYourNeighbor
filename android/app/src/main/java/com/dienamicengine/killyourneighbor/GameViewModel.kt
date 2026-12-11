@@ -17,9 +17,15 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** TITLE: start here, with the list of games in progress. HOME: the join/host forms. */
-enum class Screen { LOADING, TITLE, HOME, CLAIM, LOBBY, GAME }
+enum class Screen { LOADING, TITLE, HOME, CLAIM, LOBBY, GAME, PROFILE }
 
 data class Session(val code: String, val token: String)
+
+/** The profile page's content. [loading] is true while a request is out; [offline] means the last one got no answer. */
+data class ProfileView(
+    val stats: ProfileStats? = null, val history: List<HistoryGame> = emptyList(),
+    val loading: Boolean = false, val offline: Boolean = false, val showRecovery: Boolean = false,
+)
 
 /** One row of "My games": what we saved, plus what the server last said about it (null until it answers). */
 data class GameRow(val saved: SavedGame, val summary: GameSummary?)
@@ -46,6 +52,8 @@ data class UiState(
     val games: List<GameRow> = emptyList(),
     val gamesLoading: Boolean = false,
     val gamesOffline: Boolean = false,
+    val profile: SavedProfile? = null,
+    val profileView: ProfileView = ProfileView(),
 )
 
 /** A one-time message for a snackbar; [id] changes so the same text can show twice. */
@@ -60,6 +68,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         override fun get(key: String) = prefs.getString(key, null)
         override fun put(key: String, value: String?) { prefs.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply() }
     })
+    private val profiles = ProfileStore(object : KeyValue {
+        override fun get(key: String) = prefs.getString(key, null)
+        override fun put(key: String, value: String?) { prefs.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply() }
+    })
+    private val profileApi = ProfileApi()
     private val lookup = GamesLookup()
     private var lookupJob: Job? = null
 
@@ -80,8 +93,100 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch { conn.messages.collect { handle(it) } }
         viewModelScope.launch { conn.reconnecting.collect { r -> _ui.update { it.copy(reconnecting = r) } } }
+        _ui.update { it.copy(profile = profiles.get()) }
         showTitle()
     }
+
+    // ------------------------------------------------------------------ profile
+
+    fun showProfile() {
+        _ui.update { it.copy(screen = Screen.PROFILE, profileView = it.profileView.copy(showRecovery = false)) }
+        refreshProfile()
+    }
+
+    /** Fetch stats and history for the signed-in profile. If the server no longer knows it, this phone signs out. */
+    fun refreshProfile() {
+        val p = _ui.value.profile ?: return
+        _ui.update { it.copy(profileView = it.profileView.copy(loading = true)) }
+        viewModelScope.launch {
+            when (val r = profileApi.open(p)) {
+                is ProfileResult.Ok -> {
+                    if (r.profile.name != p.name) { profiles.rename(r.profile.name); rememberName(r.profile.name) }
+                    _ui.update { it.copy(profile = profiles.get(), profileView = it.profileView.copy(stats = r.profile.stats, history = r.profile.history, loading = false, offline = false)) }
+                }
+                is ProfileResult.Refused -> { signedOut(); notice("That profile no longer exists, so this phone signed out of it.") }
+                else -> _ui.update { it.copy(profileView = it.profileView.copy(loading = false, offline = true)) }
+            }
+        }
+    }
+
+    private fun signedIn(p: SavedProfile, say: String) {
+        profiles.save(p)
+        rememberName(p.name)
+        _ui.update { it.copy(profile = p, profileView = ProfileView(showRecovery = true)) }
+        notice(say, good = true)
+        refreshProfile()
+    }
+
+    private fun signedOut() {
+        profiles.clear()
+        _ui.update { it.copy(profile = null, profileView = ProfileView()) }
+    }
+
+    private fun profileFailed(r: ProfileResult) {
+        _ui.update { it.copy(profileView = it.profileView.copy(loading = false)) }
+        notice(if (r is ProfileResult.Refused) r.message else "Can\u2019t reach the server. Try again in a moment.")
+    }
+
+    fun createProfile(name: String) {
+        _ui.update { it.copy(profileView = it.profileView.copy(loading = true)) }
+        viewModelScope.launch {
+            when (val r = profileApi.create(name)) {
+                is ProfileResult.Ok -> signedIn(SavedProfile(r.profile.id, r.profile.secret!!, r.profile.name), "Profile created. Save your recovery code.")
+                else -> profileFailed(r)
+            }
+        }
+    }
+
+    /** Sign in on this phone with a recovery code from another device. */
+    fun signIn(code: String) {
+        val parsed = parseRecoveryCode(code)
+        if (parsed == null) { notice("That doesn\u2019t look like a recovery code. It is 8 letters or numbers, a dash, then a longer code."); return }
+        _ui.update { it.copy(profileView = it.profileView.copy(loading = true)) }
+        viewModelScope.launch {
+            when (val r = profileApi.openWith(parsed.first, parsed.second)) {
+                is ProfileResult.Ok -> signedIn(SavedProfile(parsed.first, parsed.second, r.profile.name), "Signed in as ${r.profile.name}.")
+                else -> profileFailed(r)
+            }
+        }
+    }
+
+    fun renameProfile(name: String) {
+        val p = _ui.value.profile ?: return
+        viewModelScope.launch {
+            when (val r = profileApi.rename(p, name)) {
+                is ProfileResult.Ok -> { profiles.rename(r.profile.name); rememberName(r.profile.name); _ui.update { it.copy(profile = profiles.get()) } }
+                else -> profileFailed(r)
+            }
+        }
+    }
+
+    /** Forget the profile on this phone only. It still exists, and the recovery code still opens it. */
+    fun signOut() { signedOut(); notice("Signed out on this phone.") }
+
+    /** Permanently remove the profile and its history from the server, then sign out. */
+    fun deleteProfile() {
+        val p = _ui.value.profile ?: return
+        viewModelScope.launch {
+            when (val r = profileApi.delete(p)) {
+                ProfileResult.Deleted -> { signedOut(); notice("Your profile and history were deleted.") }
+                is ProfileResult.Refused -> { signedOut(); notice("That profile no longer exists.") }
+                else -> notice("Can\u2019t reach the server, so nothing was deleted. Try again in a moment.")
+            }
+        }
+    }
+
+    fun toggleRecovery() = _ui.update { it.copy(profileView = it.profileView.copy(showRecovery = !it.profileView.showRecovery)) }
 
     // ------------------------------------------------------------------ storage
 
@@ -299,6 +404,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 rejoining = false
                 session = Session(m.code, m.token)
                 saved.save(m.code, m.token, m.name)
+                // count this game for the signed-in profile (a failure just means it is not counted)
+                _ui.value.profile?.let { p -> send("t" to "bind", "id" to p.id, "secret" to p.secret) }
                 _ui.update { it.copy(busy = false, invite = null) }
             }
             is ServerMessage.Lobby -> {

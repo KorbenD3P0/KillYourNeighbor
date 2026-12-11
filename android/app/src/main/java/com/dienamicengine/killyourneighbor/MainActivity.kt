@@ -38,6 +38,7 @@ import com.dienamicengine.killyourneighbor.ui.HomeScreen
 import com.dienamicengine.killyourneighbor.ui.KynTheme
 import com.dienamicengine.killyourneighbor.ui.LobbyScreen
 import com.dienamicengine.killyourneighbor.ui.PopupOverlay
+import com.dienamicengine.killyourneighbor.ui.ProfileScreen
 import com.dienamicengine.killyourneighbor.ui.TitleScreen
 
 class MainActivity : ComponentActivity() {
@@ -72,7 +73,7 @@ private fun App(vm: GameViewModel) {
     if (ui.screen != Screen.LOBBY && ui.screen != Screen.GAME) chatOpen = false
     // back always goes one step toward the title screen; from a game it keeps the seat and leaves the game running
     BackHandler(enabled = ui.screen == Screen.CLAIM) { vm.cancelClaim() }
-    BackHandler(enabled = ui.screen == Screen.HOME) { vm.showTitle() }
+    BackHandler(enabled = ui.screen == Screen.HOME || ui.screen == Screen.PROFILE) { vm.showTitle() }
     BackHandler(enabled = (ui.screen == Screen.LOBBY || ui.screen == Screen.GAME) && !chatOpen) { vm.toTitle() }
     // coming back to the app: the list may have changed while we were away
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (ui.screen == Screen.TITLE) vm.refreshGames() }
@@ -90,6 +91,7 @@ private fun App(vm: GameViewModel) {
                     Screen.LOADING -> Box(m.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     Screen.TITLE -> TitleScreen(ui, vm, m)
                     Screen.HOME -> HomeScreen(ui, vm, m)
+                    Screen.PROFILE -> ProfileScreen(ui, vm, m)
                     Screen.CLAIM -> ClaimScreen(ui, vm, m)
                     Screen.LOBBY -> LobbyScreen(ui, vm, { chatOpen = true }, m)
                     Screen.GAME -> GameScreen(ui, vm, { chatOpen = true }, m)
