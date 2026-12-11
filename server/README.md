@@ -101,6 +101,10 @@ page; pass an earlier entry's `id` as `before` for older ones), each with the co
 seats' names, scores and results. `profile_rename` and `profile_delete {id, secret}` change or remove it; deleting removes the profile and
 its name from every recorded game (other players' rows stay, showing "Player").
 
+`profile` replies also carry `achievements`: a fixed-order list of `{id, name, text, goal, progress, done, earned}` (`earned` is the end time
+of the match that completed it). They are worked out from the profile's finished matches on every read (`achievements.py`), so nothing extra
+is stored, older profiles get them retroactively, and deleting a profile removes them.
+
 To have a game counted, a person sends `bind {id, secret}` after joining (it works for create, join, claim and rejoin alike); the reply is
 `bound {id, name}`. A profile can sit at a table only once. When a match ends the server records it if at least one seat has a profile;
 guest-only matches are never stored. The bound profile is saved with take-your-time games, so it survives restarts.

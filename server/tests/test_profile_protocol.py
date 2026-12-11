@@ -24,6 +24,8 @@ class ProfileProtocol(Base):
         b = await self.bot()
         m = await self.make(b)
         self.assertEqual((m["name"], m["stats"]["games"], m["history"]), ("Ann", 0, []))
+        self.assertEqual(len(m["achievements"]), 10)
+        self.assertFalse(any(a["done"] for a in m["achievements"]))
         self.assertEqual(len(m["id"]), 8)
         again = await self.ask(b, t="profile_get", id=m["id"], secret=m["secret"])
         self.assertEqual(again["t"], "profile")
@@ -103,6 +105,9 @@ class ProfileProtocol(Base):
         self.assertEqual(got["stats"]["won"], int(won))
         (g,) = got["history"]
         self.assertEqual((g["code"], g["won"], g["total"], g["roundWins"]), (h["code"], won, final["totals"][0], final["wins"][0]))
+        done = {a["id"] for a in got["achievements"] if a["done"]}
+        self.assertIn("first_match", done)
+        self.assertEqual("first_win" in done, won)
         self.assertEqual([o["name"] for o in g["others"]], ["CPU 1", "CPU 2"])
         self.assertTrue(all(o["cpu"] for o in g["others"]))
 

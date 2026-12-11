@@ -269,7 +269,7 @@ def _profile_view(profiles, pid, limit=20, before=None):
     except (TypeError, ValueError):
         raise RoomError("Bad message.")
     return {"t": "profile", "id": pid, "name": name, "stats": profiles.stats(pid),
-            "history": profiles.history(pid, limit, before)}
+            "achievements": profiles.achievements(pid), "history": profiles.history(pid, limit, before)}
 
 
 async def _profile_message(app, client, t, data):
