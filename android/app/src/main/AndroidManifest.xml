@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Android 13+: asked for only when the person turns on "your turn" notifications -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:usesCleartextTraffic="${cleartext}"
@@ -28,5 +30,15 @@
                 <data android:scheme="https" android:host="www.dienamic-engine.com" android:pathPrefix="/kyn" />
             </intent-filter>
         </activity>
+
+        <service android:name=".KynMessagingService" android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- how a "your turn" notification looks when Android draws it for the app -->
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_turn" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/kyn_primary" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="turns" />
     </application>
 </manifest>
