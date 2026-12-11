@@ -54,6 +54,7 @@ class Profiles:
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
         self.now = now
+        self.before_delete = []         # callables taking a profile id, run before its profile is removed (circles use this)
 
     def close(self):
         self.db.close()
@@ -100,6 +101,8 @@ class Profiles:
     def delete(self, pid, secret):
         """Remove the profile and its name from every recorded game. Other players' rows stay."""
         self.require(pid, secret)
+        for hook in self.before_delete:
+            hook(pid)
         with self.db:
             self.db.execute("UPDATE game_players SET profile_id = NULL, name = 'Player' WHERE profile_id = ?", (pid,))
             self.db.execute("DELETE FROM profiles WHERE id = ?", (pid,))
