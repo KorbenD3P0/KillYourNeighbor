@@ -147,4 +147,45 @@ class ConnectionIT {
         assertEquals(PushResult.Unavailable, api.pushStatus())
         assertEquals(PushResult.Unavailable, api.pushRegister("ABCD", "tok", "d".repeat(40)))
     }
+
+    @Test fun aTableScreenSeesTheLobbyAndTheGameButNoSeat() = runBlocking {
+        assumeNotNull(url)
+        val host = KynConnection(GlobalScope, url!!, KynConnection.DEFAULT_ORIGIN, reconnectMessage = { null })
+        val screen = KynConnection(GlobalScope, url, KynConnection.DEFAULT_ORIGIN, reconnectMessage = { null })
+        try {
+            val helloWait = async(Dispatchers.Default) { withTimeout(8000) { host.messages.first { it is ServerMessage.Hello } } }
+            host.connect(json("t" to "create", "name" to "Hosty", "cpus" to 1))
+            val code = (helloWait.await() as ServerMessage.Hello).code
+
+            val seen = async(Dispatchers.Default) { withTimeout(8000) { screen.messages.first { it is ServerMessage.Lobby } } }
+            val watching = async(Dispatchers.Default) { withTimeout(8000) { screen.messages.first { it is ServerMessage.Watching } } }
+            screen.connect(json("t" to "watch", "code" to code))
+            watching.await()
+            val lobby = (seen.await() as ServerMessage.Lobby).lobby
+            assertEquals(code, lobby.code)
+            assertNull(lobby.youSeat)
+            assertFalse(lobby.youHost)
+            assertEquals(listOf("Hosty"), lobby.players.map { it.name })
+
+            val game = async(Dispatchers.Default) { withTimeout(8000) { screen.messages.first { it is ServerMessage.State } } }
+            delay(200)
+            assertTrue(host.send(json("t" to "start")))
+            val state = (game.await() as ServerMessage.State).state
+            assertNull(state.seat)                       // a table screen holds no seat
+            assertEquals(2, state.names.size)
+            assertEquals(2, state.view.handCounts.size)
+            assertTrue(state.view.hand.isEmpty())        // and is never shown a hand
+            assertFalse(state.host)
+        } finally { host.close(); screen.close() }
+    }
+
+    @Test fun watchingAGameThatDoesNotExistIsAnError() = runBlocking {
+        assumeNotNull(url)
+        val screen = KynConnection(GlobalScope, url!!, KynConnection.DEFAULT_ORIGIN, reconnectMessage = { null })
+        try {
+            val err = async(Dispatchers.Default) { withTimeout(8000) { screen.messages.first { it is ServerMessage.Error } } }
+            screen.connect(json("t" to "watch", "code" to "NOPE99"))
+            assertTrue((err.await() as ServerMessage.Error).msg.isNotBlank())
+        } finally { screen.close() }
+    }
 }
