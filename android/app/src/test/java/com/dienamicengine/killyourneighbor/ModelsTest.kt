@@ -69,4 +69,21 @@ class ModelsTest {
         assertTrue(Card("A", "Diamonds").isRed)
         assertFalse(Card("A", "Spades").isRed)
     }
+
+    @Test fun gamesList() {
+        val m = ServerMessage.parse(fixture("games")) as ServerMessage.Games
+        val (live, ended) = m.games
+        assertFalse(live.gone)
+        assertEquals("round", live.stage)
+        assertTrue(live.slow)
+        assertEquals(listOf("Ann", "Seat 2", "CPU 1"), live.names)
+        assertEquals(0, live.seat)
+        assertTrue(live.host)
+        assertFalse(live.yourTurn)
+        assertEquals("Seat 2", live.turnName)
+        assertNull(live.turnSecondsLeft)
+        assertEquals(0, live.total)
+        assertTrue(ended.gone)
+        assertEquals("ZZZZ", ended.code)
+    }
 }

@@ -133,6 +133,30 @@ data class ChatMessage(val name: String, val seat: Int?, val text: String, val t
     }
 }
 
+/** One line of the "My games" list, as the server describes a game we hold a seat in. [gone] means it has ended. */
+data class GameSummary(
+    val code: String, val gone: Boolean = false, val stage: String = "", val mode: String = "", val round: Int = 0,
+    val names: List<String> = emptyList(), val seat: Int? = null, val host: Boolean = false,
+    val yourTurn: Boolean = false, val turnName: String? = null, val turnSecondsLeft: Int? = null,
+    val total: Int? = null, val wins: Int? = null, val losingScore: Int = 0, val online: Int = 0,
+) {
+    val slow get() = mode == "slow"
+
+    companion object {
+        fun from(o: JSONObject): GameSummary {
+            val code = o.getString("code")
+            if (o.optBoolean("gone")) return GameSummary(code, gone = true)
+            return GameSummary(
+                code, false, o.optString("stage"), o.optString("mode"), o.optInt("round"),
+                o.optJSONArray("names")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
+                o.intOrNull("seat"), o.optBoolean("host"), o.optBoolean("yourTurn"),
+                if (o.isNull("turnName")) null else o.optString("turnName"), o.intOrNull("turnSecondsLeft"),
+                o.intOrNull("total"), o.intOrNull("wins"), o.optInt("losingScore"), o.optInt("online"),
+            )
+        }
+    }
+}
+
 /** Everything the server can say, parsed. */
 sealed interface ServerMessage {
     data class Hello(val code: String, val token: String, val seat: Int?, val host: Boolean, val name: String) : ServerMessage
@@ -140,6 +164,7 @@ sealed interface ServerMessage {
     data class State(val state: GameState) : ServerMessage
     data class Chat(val message: ChatMessage) : ServerMessage
     data class ChatLog(val messages: List<ChatMessage>) : ServerMessage
+    data class Games(val games: List<GameSummary>) : ServerMessage
     data class Error(val msg: String) : ServerMessage
     data class Kicked(val msg: String) : ServerMessage
     data class Closed(val msg: String) : ServerMessage
@@ -158,6 +183,7 @@ sealed interface ServerMessage {
                 "state" -> State(GameState.from(o))
                 "chat" -> Chat(ChatMessage.from(o))
                 "chatlog" -> ChatLog(o.optJSONArray("messages")?.let { a -> List(a.length()) { ChatMessage.from(a.getJSONObject(it)) } } ?: emptyList())
+                "games" -> Games(o.optJSONArray("games")?.let { a -> List(a.length()) { GameSummary.from(a.getJSONObject(it)) } } ?: emptyList())
                 "error" -> Error(o.optString("msg", "Something went wrong."))
                 "kicked" -> Kicked(o.optString("msg", "You were removed from the game."))
                 "closed" -> Closed(o.optString("msg", "The game ended."))
