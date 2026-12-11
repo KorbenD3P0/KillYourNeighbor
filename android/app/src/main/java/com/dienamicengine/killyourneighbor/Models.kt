@@ -211,6 +211,10 @@ sealed interface ServerMessage {
     data class Games(val games: List<GameSummary>) : ServerMessage
     /** [secret] is present only in the reply to profile_new. */
     data class Profile(val id: String, val name: String, val secret: String?, val stats: ProfileStats, val history: List<HistoryGame>) : ServerMessage
+    /** Whether the server can send phone notifications at all. */
+    data class PushStatus(val enabled: Boolean) : ServerMessage
+    data class PushRegistered(val code: String) : ServerMessage
+    data class PushUnregistered(val code: String) : ServerMessage
     /** A transfer code to type on the other device; [profile] and [games] say what it carries. */
     data class Handoff(val code: String, val expiresSeconds: Int, val profile: Boolean, val games: Int) : ServerMessage
     /** What a transfer code unlocked. These are logins: keep them private. */
@@ -242,6 +246,9 @@ sealed interface ServerMessage {
                     o.getString("id"), o.optString("name"), if (o.has("secret")) o.getString("secret") else null,
                     ProfileStats.from(o.getJSONObject("stats")),
                     o.optJSONArray("history")?.let { a -> List(a.length()) { HistoryGame.from(a.getJSONObject(it)) } } ?: emptyList())
+                "push_status" -> PushStatus(o.optBoolean("enabled"))
+                "push_registered" -> PushRegistered(o.optString("code"))
+                "push_unregistered" -> PushUnregistered(o.optString("code"))
                 "handoff" -> Handoff(o.getString("code"), o.optInt("expires"), o.optBoolean("profile"), o.optInt("games"))
                 "handoff_data" -> HandoffData(
                     o.optJSONObject("profile")?.let { SavedProfile(it.getString("id"), it.getString("secret"), it.optString("name")) },

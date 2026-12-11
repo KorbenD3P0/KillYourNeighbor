@@ -140,4 +140,11 @@ class ConnectionIT {
         assertTrue(api.handoffNew(null, emptyList()) is HandoffResult.Refused)       // nothing to carry
         api.delete(me); Unit
     }
+
+    @Test fun pushIsReportedUnavailableWhenTheServerHasNoKey() = runBlocking {
+        assumeNotNull(url)
+        val api = ProfileApi(url!!)
+        assertEquals(PushResult.Unavailable, api.pushStatus())
+        assertEquals(PushResult.Unavailable, api.pushRegister("ABCD", "tok", "d".repeat(40)))
+    }
 }

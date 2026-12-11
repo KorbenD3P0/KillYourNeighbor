@@ -45,6 +45,22 @@ class ProfileApi(
     suspend fun circleRename(p: SavedProfile, circle: Int, name: String) =
         circleAsk(login(JSONObject().put("t", "circle_rename").put("circle", circle).put("name", name), p))
 
+    // ---- phone notifications
+
+    suspend fun pushStatus(): PushResult = pushAsk(JSONObject().put("t", "push_status"))
+    suspend fun pushRegister(code: String, token: String, device: String): PushResult =
+        pushAsk(JSONObject().put("t", "push_register").put("code", code).put("token", token).put("device", device))
+    suspend fun pushUnregister(code: String, token: String, device: String): PushResult =
+        pushAsk(JSONObject().put("t", "push_unregister").put("code", code).put("token", token).put("device", device))
+
+    private suspend fun pushAsk(msg: JSONObject): PushResult =
+        when (val m = raw(msg)) {
+            is ServerMessage.PushStatus -> if (m.enabled) PushResult.Done else PushResult.Unavailable
+            is ServerMessage.PushRegistered, is ServerMessage.PushUnregistered -> PushResult.Done
+            is ServerMessage.Error -> if (m.msg.contains("aren't available")) PushResult.Unavailable else PushResult.Refused(m.msg)
+            else -> PushResult.Offline
+        }
+
     // ---- moving to another device
 
     /** A transfer code carrying [profile] (if signed in) and these [games] as (code, token) pairs. */
@@ -93,7 +109,8 @@ class ProfileApi(
                         val m = try { ServerMessage.parse(text) } catch (e: Exception) { return }
                         when (m) {
                             is ServerMessage.Profile, ServerMessage.ProfileDeleted, is ServerMessage.Circle,
-                            is ServerMessage.Circles, is ServerMessage.Handoff, is ServerMessage.HandoffData, is ServerMessage.Error -> {}
+                            is ServerMessage.Circles, is ServerMessage.Handoff, is ServerMessage.HandoffData, is ServerMessage.Error,
+                            is ServerMessage.PushStatus, is ServerMessage.PushRegistered, is ServerMessage.PushUnregistered -> {}
                             else -> return
                         }
                         if (cont.isActive) cont.resume(m)
@@ -121,4 +138,12 @@ sealed interface HandoffResult {
     data class Got(val data: ServerMessage.HandoffData) : HandoffResult
     data class Refused(val message: String) : HandoffResult
     data object Offline : HandoffResult
+}
+
+/** What came back from a notification request. [Unavailable] means the server cannot send notifications (no key configured). */
+sealed interface PushResult {
+    data object Done : PushResult
+    data object Unavailable : PushResult
+    data class Refused(val message: String) : PushResult
+    data object Offline : PushResult
 }

@@ -151,4 +151,11 @@ class ModelsTest {
         assertNull(m.profile)
         assertTrue(m.games.isEmpty())
     }
+
+    @Test fun pushRepliesParse() {
+        assertEquals(ServerMessage.PushStatus(true), ServerMessage.parse("""{"t":"push_status","enabled":true}"""))
+        assertEquals(ServerMessage.PushStatus(false), ServerMessage.parse("""{"t":"push_status","enabled":false}"""))
+        assertEquals(ServerMessage.PushRegistered("ABCD"), ServerMessage.parse("""{"t":"push_registered","code":"ABCD"}"""))
+        assertEquals(ServerMessage.PushUnregistered("ABCD"), ServerMessage.parse("""{"t":"push_unregistered","code":"ABCD"}"""))
+    }
 }
