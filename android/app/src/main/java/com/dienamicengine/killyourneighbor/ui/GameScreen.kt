@@ -71,7 +71,6 @@ fun GameScreen(ui: UiState, vm: GameViewModel, onOpenChat: () -> Unit, modifier:
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Seats(s, vm, ui.reactions)
             TableCenter(s)
-            if (s.seat != null) ReactionBar(s, vm)
             if (s.view.phase == "choose_suit" && s.myTurn) SuitPicker(s, vm)
             if (!s.playing) Results(s, vm)
             InvitePanel(s, vm)
@@ -81,7 +80,7 @@ fun GameScreen(ui: UiState, vm: GameViewModel, onOpenChat: () -> Unit, modifier:
             Log(ui.log)
             Rules(s)
         }
-        if (s.seat != null) HandBar(s, vm)
+        if (s.seat != null) { ReactionBar(s, vm); HandBar(s, vm) }
     }
 }
 
@@ -403,20 +402,20 @@ fun ReactionBubble(r: Reaction, size: Int) {
     }
 }
 
-/** One-tap reactions for seated players. Greyed out while chat is off or the host has muted you. */
-@OptIn(ExperimentalLayoutApi::class)
+/** One-tap reactions for seated players, pinned above the hand so they are always in reach. Greyed out while chat is off or you are muted. */
 @Composable
 private fun ReactionBar(s: GameState, vm: GameViewModel) {
     val blocked = s.chatOff || s.youMuted
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(if (blocked) "Reactions are off right now." else "React", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Emotes.ALL.forEach { e ->
-                OutlinedButton(
-                    { vm.react(e.id) }, enabled = !blocked, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.semantics { contentDescription = e.label },
-                ) { Text(e.icon, fontSize = 22.sp) }
-            }
+    LazyRow(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (blocked) item { Text("Reactions are off right now.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        else items(Emotes.ALL) { e ->
+            OutlinedButton(
+                { vm.react(e.id) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                modifier = Modifier.semantics { contentDescription = "React: ${e.label}" },
+            ) { Text(e.icon, fontSize = 22.sp) }
         }
     }
 }
