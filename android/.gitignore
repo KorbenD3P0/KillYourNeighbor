@@ -6,3 +6,6 @@ keystore.properties
 *.aab
 *.apk
 .kotlin/
+
+# Firebase client config: tied to the owner's Firebase project, not for the repo
+google-services.json
