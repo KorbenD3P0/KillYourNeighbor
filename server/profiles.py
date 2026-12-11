@@ -11,6 +11,8 @@ import secrets
 import sqlite3
 import time
 
+import achievements
+
 ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"        # no 0/O/1/I: ids get read aloud and typed
 ID_LENGTH = 8
 NAME_MAX = 16
@@ -131,6 +133,17 @@ class Profiles:
             "FROM game_players WHERE profile_id = ?", (pid,)).fetchone()
         games, won, rounds_won, best = row
         return {"games": games, "won": won, "lost": games - won, "roundsWon": rounds_won, "bestWinningScore": best}
+
+    def achievements(self, pid):
+        """This profile's achievements, worked out from its finished matches (see achievements.py)."""
+        rows = self.db.execute(
+            "SELECT g.ended, g.mode, g.rounds, me.won, me.wins, "
+            "(SELECT COUNT(*) FROM game_players WHERE game_id = g.id), "
+            "(SELECT COUNT(*) FROM game_players WHERE game_id = g.id AND cpu = 0) "
+            "FROM games g JOIN game_players me ON me.game_id = g.id AND me.profile_id = ? ORDER BY g.id", (pid,)).fetchall()
+        return achievements.compute([
+            {"ended": e, "mode": mode, "rounds": r, "won": bool(w), "wins": wins, "players": n, "people": h}
+            for e, mode, r, w, wins, n, h in rows])
 
     def history(self, pid, limit=HISTORY_DEFAULT, before=None):
         """This profile's finished matches, newest first. `before` (a game id from an earlier page) pages backwards."""
