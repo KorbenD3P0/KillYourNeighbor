@@ -149,6 +149,7 @@ class Room:
         self.turnStart = None       # slow mode: wall-clock time the current turn began
         self.invites = {}           # slow mode: seat -> secret invite key, for seats nobody has claimed yet
         self.shareKey = None        # slow mode: one key that takes the next open seat, for a link to hand to a group
+        self.takeovers = {}         # CPU seat -> secret key: a person who opens that link takes the seat over, hand and score included
         self.chat = []              # the last CHAT_KEEP messages: {"name", "text", "ts", "system"?}
         self.touched_wall = time.time()
         self.cfg = cfg
@@ -187,6 +188,14 @@ class Room:
             self.shareKey = None
         elif self.shareKey is None:
             self.shareKey = secrets.token_urlsafe(18)
+
+    def _sync_takeovers(self):
+        """Once play has begun, every CPU seat has a takeover link; seats a person holds have none."""
+        if self.stage == "lobby" or not self.isCpu:
+            self.takeovers = {}
+            return
+        self.takeovers = {s: self.takeovers.get(s) or secrets.token_urlsafe(18)
+                          for s, cpu in enumerate(self.isCpu) if cpu}
 
     def _touch(self):
         self.touched = time.monotonic()
@@ -294,22 +303,33 @@ class Room:
             return host
 
     async def claim(self, key, name, client):
-        """Take an open seat in a slow game with the invitation key the host handed out. The key works
-        once; the player then holds a private token the host never sees."""
+        """Take a seat with a key the host handed out. An invitation key (slow games) takes an open seat; a
+        takeover key (any game that has started) takes over a CPU seat, with its current hand, points and wins.
+        Either works once; the player then holds a private token the host never sees."""
         async with self.lock:
-            seat = None
+            seat, takeover = None, False
             if isinstance(key, str):
                 for s, k in self.invites.items():
                     if hmac.compare_digest(k, key):
                         seat = s
                 if seat is None and self.shareKey and self.invites and hmac.compare_digest(self.shareKey, key):
                     seat = min(self.invites)        # the group link: next open seat, first come first served
-            if self.mode != "slow" or seat is None:
+                if seat is None and self.stage != "lobby":
+                    for s, k in self.takeovers.items():
+                        if self.isCpu[s] and hmac.compare_digest(k, key):
+                            seat, takeover = s, True
+            if seat is None:
                 raise RoomError(BAD_INVITE)
             player = Player(self._unique_name(clean_name(name)))
             player.seat = seat
-            del self.invites[seat]
-            self._sync_share()
+            if takeover:
+                old_name = self.names[seat]
+                del self.takeovers[seat]
+                self.isCpu[seat] = False
+                self._add_chat(None, f"{player.name} took over {old_name}'s seat.", system=True)
+            else:
+                del self.invites[seat]
+                self._sync_share()
             self.players.append(player)
             self.humanAt[seat] = player
             self.names[seat] = player.name
@@ -319,6 +339,8 @@ class Room:
             await self._send(client, self.build_state(seat, 0))
             await self._send_chat_log(client)
             await self._send_presence(except_client=client)
+            if takeover:
+                await self._broadcast_chat(self.chat[-1], except_client=client)
             self._wake.set()
             return player
 
@@ -453,6 +475,7 @@ class Room:
                 self._sync_share()
                 self.isCpu[seat] = True
                 self.names[seat] = f"Seat {seat + 1} (CPU)"
+                self._sync_takeovers()
                 self._touch()
                 await self._send_presence()
                 self._wake.set()
@@ -465,6 +488,17 @@ class Room:
     async def leave(self, player):
         async with self.lock:
             await self._remove(player, None)
+
+    async def renew(self, player, seat):
+        """The host replaces a CPU seat's takeover link (say it went to the wrong chat); the old one stops working."""
+        async with self.lock:
+            self._need_host(player)
+            if self.stage == "lobby" or not isinstance(seat, int) or isinstance(seat, bool) \
+                    or seat not in self.takeovers:
+                raise RoomError("That seat has no link to replace.")
+            self.takeovers[seat] = secrets.token_urlsafe(18)
+            self._touch()
+            await self._send_presence()
 
     # ------------------------------------------------------------------- chat
 
@@ -522,6 +556,7 @@ class Room:
             self.humanAt.pop(target.seat, None)
             self.isCpu[target.seat] = True
             self.names[target.seat] = f"{self.names[target.seat]} (CPU)"
+            self._sync_takeovers()
         was_host = target.host
         target.host = False
         if client is not None:
@@ -586,8 +621,11 @@ class Room:
                 self.roundNo = 0
                 await self._new_round()
                 return
+            # CPUs that were original (not a person who left) carry over; people who took a CPU's seat are players now
+            self.cpus = sum(1 for s, cpu in enumerate(self.isCpu) if cpu and not self.names[s].endswith(" (CPU)"))
             self.stage = "lobby"
             self.game = None
+            self.takeovers = {}
             for p in self.players:
                 p.seat = None
             self.humanAt = {}
@@ -647,6 +685,7 @@ class Room:
     async def _new_round(self):
         self.game = new_game(len(self.names), self.decks, self.startEffects, self.rng)
         self.stage = "round"
+        self._sync_takeovers()
         self.roundNo += 1
         self.roundPoints = None
         self.losers, self.matchWinners = [], []
@@ -726,7 +765,8 @@ class Room:
                 if seat in game.caught:
                     await asyncio.sleep(self.cfg.callout_window)   # a chance to be called out first
                 async with self.lock:
-                    if self.stage != "round" or game is not self.game or game.turn != seat:
+                    if self.stage != "round" or game is not self.game or game.turn != seat \
+                            or self.humanAt.get(seat) is not player:     # a person took the seat over while the CPU was "thinking"
                         continue
                     self._cpu_move(seat, forget=self.isCpu[seat])
                     self._touch()
@@ -786,6 +826,9 @@ class Room:
         if state["host"] and self.invites:
             state["invites"] = {str(seat): key for seat, key in self.invites.items()}
             state["shareKey"] = self.shareKey
+        # takeover keys (a person replacing a CPU) go to the host only too
+        if state["host"] and self.takeovers:
+            state["takeovers"] = {str(seat): key for seat, key in self.takeovers.items()}
         return state
 
     def _seconds_left(self):
@@ -826,6 +869,7 @@ class Room:
             "players": [{"name": p.name, "token": p.token, "host": p.host, "seat": p.seat} for p in self.players],
             "invites": {str(k): v for k, v in self.invites.items()},
             "shareKey": self.shareKey,
+            "takeovers": {str(k): v for k, v in self.takeovers.items()},
             "chat": self.chat,
             "touched": self.touched_wall,
             "game": self.game.to_dict() if self.game is not None else None,
@@ -865,6 +909,8 @@ class Room:
         if room.shareKey is not None and not isinstance(room.shareKey, str):
             raise ValueError("bad invites")
         room._sync_share()
+        room.takeovers = {int(k): v for k, v in data.get("takeovers", {}).items()}
+        room._sync_takeovers()      # also covers files saved before takeover links existed
         for entry in data.get("chat", []):
             if isinstance(entry, dict) and isinstance(entry.get("text"), str) and isinstance(entry.get("name"), str):
                 room.chat.append({"name": entry["name"][:NAME_MAX], "seat": entry.get("seat") if isinstance(entry.get("seat"), int) else None,

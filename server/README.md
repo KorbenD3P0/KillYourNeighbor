@@ -14,7 +14,7 @@ own seat's view (own hand plus public facts).
 Client to server: `create {name, code?, cpus?, startEffects?, losingScore?, decks?, mode?, seats?, turnLimit?}`, `join {code, name}`, `rejoin {code, token}`,
 `claim {code, key, name}` (take an open seat in a take-your-time game), `watch {code}` (table screen: public view only), then `config {cpus?, startEffects?, losingScore?, decks?}`, `start`,
 `act {action}` (`{"type":"play","index":i}` / `{"type":"draw"}` / `{"type":"suit","suit":"Hearts"}`; also, at any time and not turn-bound, `{"type":"knock"}` and `{"type":"callout","target":seat}`),
-`chat {text}`, `next`, `rematch`, `kick {seat}`, `skip`, `reissue {seat}`, `leave`, `ping`. In a live game only the host may config/start/kick/next/rematch; `skip` and `reissue` are host-only take-your-time tools.
+`chat {text}`, `renew {seat}`, `next`, `rematch`, `kick {seat}`, `skip`, `reissue {seat}`, `leave`, `ping`. In a live game only the host may config/start/kick/next/rematch; `skip` and `reissue` are host-only take-your-time tools.
 Server to client: `hello` (carries the private token, sent once), `lobby`, `state`, `chat`, `chatlog`, `watching`, `error`,
 `kicked`, `left`, `replaced`, `closed`, `pong`.
 
@@ -69,3 +69,11 @@ Wrong keys of either kind count against the per-IP guess limit.
 `chat {name, seat, text, ts}`; table screens can read but not write. Text is plain (control and direction-override
 characters stripped, 200 characters), at most 6 messages per player per 10 s. The last 100 messages are kept, sent as
 `chatlog` to anyone who joins, rejoins, claims a seat or opens a table screen, and saved with take-your-time games.
+
+## Taking over a CPU's seat
+Once a game has started (live or take-your-time), every CPU seat has a single-use takeover key, sent in `state.takeovers`
+to the host only. Someone who opens `?code=...&key=...` and sends `claim` becomes that seat: they get its current hand, points
+and round wins, and a CPU never moves for them (a CPU already "thinking" about that seat is ignored). Everyone sees a note in
+the chat. The host can replace a link with `renew {seat}`. A seat that a person leaves (or is removed from) turns into a CPU
+and gets its own link. Keys are saved with take-your-time games. Round wins and points carry over; the game does not track
+losses beyond the match-ending score. After a live rematch, only the real CPUs are counted in the lobby: people who took a seat are players.

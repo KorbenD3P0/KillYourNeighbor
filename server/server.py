@@ -262,6 +262,8 @@ async def dispatch(app, client, data):
         await room.rematch(player)
     elif t == "chat":
         await room.chat_say(player, data.get("text"))
+    elif t == "renew":
+        await room.renew(player, data.get("seat"))
     elif t == "leave":
         await room.leave(player)
     else:
