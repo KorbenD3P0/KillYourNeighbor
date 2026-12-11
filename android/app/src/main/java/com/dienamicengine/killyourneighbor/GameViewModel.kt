@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** TITLE: start here, with the list of games in progress. HOME: the join/host forms. */
-enum class Screen { LOADING, TITLE, HOME, CLAIM, LOBBY, GAME, PROFILE, CIRCLES, CIRCLE }
+enum class Screen { LOADING, TITLE, HOME, CLAIM, LOBBY, GAME, PROFILE, CIRCLES, CIRCLE, TRANSFER }
 
 data class Session(val code: String, val token: String)
 
@@ -32,6 +32,9 @@ data class CircleView(
     val list: List<CircleSummary> = emptyList(), val open: ServerMessage.Circle? = null,
     val loading: Boolean = false, val offline: Boolean = false,
 )
+
+/** The transfer screen: [code] is the code to type on the other device once one has been made. */
+data class TransferView(val code: String? = null, val minutes: Int = 10, val loading: Boolean = false)
 
 /** One row of "My games": what we saved, plus what the server last said about it (null until it answers). */
 data class GameRow(val saved: SavedGame, val summary: GameSummary?)
@@ -61,6 +64,7 @@ data class UiState(
     val profile: SavedProfile? = null,
     val profileView: ProfileView = ProfileView(),
     val circleView: CircleView = CircleView(),
+    val transfer: TransferView = TransferView(),
 )
 
 /** A one-time message for a snackbar; [id] changes so the same text can show twice. */
@@ -194,6 +198,54 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleRecovery() = _ui.update { it.copy(profileView = it.profileView.copy(showRecovery = !it.profileView.showRecovery)) }
+
+    // ------------------------------------------------------------------ moving to another device
+
+    fun showTransfer() = _ui.update { it.copy(screen = Screen.TRANSFER, transfer = TransferView()) }
+
+    /** How many things a transfer code from this phone would carry: whether signed in, and how many saved games. */
+    fun transferContents(): Pair<Boolean, Int> = (_ui.value.profile != null) to saved.all().size
+
+    fun makeTransferCode() {
+        val (hasProfile, n) = transferContents()
+        if (!hasProfile && n == 0) { notice("There is nothing here to carry yet. Create a profile or join a game first."); return }
+        _ui.update { it.copy(transfer = it.transfer.copy(loading = true)) }
+        viewModelScope.launch {
+            when (val r = profileApi.handoffNew(_ui.value.profile, saved.all().map { it.code to it.token })) {
+                is HandoffResult.Made -> _ui.update { it.copy(transfer = TransferView(r.code.code, maxOf(1, r.code.expiresSeconds / 60))) }
+                is HandoffResult.Refused -> {
+                    _ui.update { it.copy(transfer = it.transfer.copy(loading = false)) }
+                    notice(r.message)
+                    if (r.message.contains("profile could not be opened")) signedOut()        // the server forgot it
+                }
+                else -> { _ui.update { it.copy(transfer = it.transfer.copy(loading = false)) }; notice("Can\u2019t reach the server. Try again in a moment.") }
+            }
+        }
+    }
+
+    /** Redeem a transfer code from the website or another phone: take over its profile and games on this phone. */
+    fun claimTransfer(code: String) {
+        _ui.update { it.copy(transfer = it.transfer.copy(loading = true)) }
+        viewModelScope.launch {
+            when (val r = profileApi.handoffClaim(code)) {
+                is HandoffResult.Got -> {
+                    val got = mutableListOf<String>()
+                    r.data.profile?.let { p ->
+                        profiles.save(p); rememberName(p.name)
+                        _ui.update { it.copy(profile = p, profileView = ProfileView()) }
+                        got += "your profile"
+                    }
+                    r.data.games.forEach { g -> saved.save(g.code, g.token, g.name) }
+                    if (r.data.games.isNotEmpty()) got += if (r.data.games.size == 1) "1 game" else "${r.data.games.size} games"
+                    _ui.update { it.copy(transfer = TransferView()) }
+                    showTitle()
+                    notice("Moved ${got.joinToString(" and ")} to this phone.", good = true)
+                }
+                is HandoffResult.Refused -> { _ui.update { it.copy(transfer = it.transfer.copy(loading = false)) }; notice(r.message) }
+                else -> { _ui.update { it.copy(transfer = it.transfer.copy(loading = false)) }; notice("Can\u2019t reach the server. Try again in a moment.") }
+            }
+        }
+    }
 
     // ------------------------------------------------------------------ circles
 
