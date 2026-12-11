@@ -324,6 +324,16 @@ class Knocking(unittest.TestCase):
         self.assertNotIn("cards", redact(events[-1], 0))
         self.assertIn("cards", redact(events[-1], 1))
 
+    def test_wrong_knocks_and_call_outs_say_whether_they_were_free(self):
+        g = rigged([[H("5"), H("6"), H("2", "Spades")], [H("9"), H("3")], [H("8"), H("10")]], H("7"),
+                   deck=[H("A", "Clubs")] * 6)
+        first, second = g.knock(0), g.knock(0)
+        self.assertEqual((first[0]["bad"], first[0]["free"]), (True, True))
+        self.assertEqual((second[0]["bad"], second[0]["free"]), (True, False))
+        self.assertEqual(second[-1]["reason"], "false_knock")
+        calls = [g.callout(1, 2)[0], g.callout(1, 2)[0]]
+        self.assertEqual([c["free"] for c in calls], [True, False])
+
     def test_bad_targets_are_refused(self):
         g = knock_game()
         for bad in (0, 9, -1, "1", None, True):

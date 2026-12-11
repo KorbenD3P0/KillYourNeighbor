@@ -256,8 +256,8 @@ class Game:
             self.knocked[seat] = True
             self._emit("knock", seat=seat, late=seat in self.caught)
         else:
-            self._emit("knock", seat=seat, late=False)
             self.badKnocks[seat] += 1
+            self._emit("knock", seat=seat, late=False, bad=True, free=self.badKnocks[seat] <= 1)
             if self.badKnocks[seat] > 1:
                 self._penaltyCard(seat, "false_knock")
         return self.events[mark:]
@@ -277,8 +277,8 @@ class Game:
             self._emit("callout", seat=caller, target=target, ok=True)
             self._settle()               # if it is already their turn, they draw right now
         else:
-            self._emit("callout", seat=caller, target=target, ok=False)
             self.badCalls[caller] += 1
+            self._emit("callout", seat=caller, target=target, ok=False, free=self.badCalls[caller] <= 1)
             if self.badCalls[caller] > 1:
                 self._penaltyCard(caller, "false_callout")
         return self.events[mark:]
