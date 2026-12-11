@@ -86,4 +86,32 @@ class ModelsTest {
         assertTrue(ended.gone)
         assertEquals("ZZZZ", ended.code)
     }
+
+    @Test fun newProfileCarriesItsSecretOnce() {
+        val m = ServerMessage.parse(fixture("profile_new")) as ServerMessage.Profile
+        assertEquals(8, m.id.length)
+        assertEquals("Ann", m.name)
+        assertTrue(m.secret!!.length > 20)
+        assertEquals(0, m.stats.games)
+        assertNull(m.stats.bestWinningScore)
+        assertTrue(m.history.isEmpty())
+    }
+
+    @Test fun openedProfileHasStatsAndHistoryButNoSecret() {
+        val m = ServerMessage.parse(fixture("profile_get")) as ServerMessage.Profile
+        assertNull(m.secret)
+        assertEquals(1, m.stats.games)
+        assertEquals(1, m.stats.lost)
+        val g = m.history.single()
+        assertFalse(g.won)
+        assertEquals(50, g.losingScore)
+        assertEquals(listOf("CPU 1", "CPU 2"), g.others.map { it.name })
+        assertTrue(g.others.all { it.cpu })
+        assertTrue(g.others.first().won)
+    }
+
+    @Test fun deletedAndBound() {
+        assertEquals(ServerMessage.ProfileDeleted, ServerMessage.parse("""{"t":"profile_deleted"}"""))
+        assertEquals(ServerMessage.Bound("ABCD2345", "Ann"), ServerMessage.parse("""{"t":"bound","id":"ABCD2345","name":"Ann"}"""))
+    }
 }

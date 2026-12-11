@@ -157,6 +157,29 @@ data class GameSummary(
     }
 }
 
+/** Totals for a profile, worked out by the server from its finished matches. */
+data class ProfileStats(val games: Int, val won: Int, val lost: Int, val roundsWon: Int, val bestWinningScore: Int?) {
+    companion object {
+        fun from(o: JSONObject) = ProfileStats(o.optInt("games"), o.optInt("won"), o.optInt("lost"), o.optInt("roundsWon"), o.intOrNull("bestWinningScore"))
+    }
+}
+
+data class HistoryOther(val name: String, val cpu: Boolean, val total: Int, val won: Boolean)
+
+/** One finished match in a profile's history: [total] and [roundWins] are this profile's own. */
+data class HistoryGame(
+    val id: Int, val code: String, val endedSeconds: Double, val mode: String, val rounds: Int, val losingScore: Int,
+    val total: Int, val roundWins: Int, val won: Boolean, val others: List<HistoryOther>,
+) {
+    companion object {
+        fun from(o: JSONObject) = HistoryGame(
+            o.getInt("id"), o.optString("code"), o.optDouble("ended"), o.optString("mode"), o.optInt("rounds"), o.optInt("losingScore"),
+            o.optInt("total"), o.optInt("roundWins"), o.optBoolean("won"),
+            o.optJSONArray("others")?.let { a -> List(a.length()) { i -> a.getJSONObject(i).let { x -> HistoryOther(x.optString("name"), x.optBoolean("cpu"), x.optInt("total"), x.optBoolean("won")) } } } ?: emptyList(),
+        )
+    }
+}
+
 /** Everything the server can say, parsed. */
 sealed interface ServerMessage {
     data class Hello(val code: String, val token: String, val seat: Int?, val host: Boolean, val name: String) : ServerMessage
@@ -165,6 +188,10 @@ sealed interface ServerMessage {
     data class Chat(val message: ChatMessage) : ServerMessage
     data class ChatLog(val messages: List<ChatMessage>) : ServerMessage
     data class Games(val games: List<GameSummary>) : ServerMessage
+    /** [secret] is present only in the reply to profile_new. */
+    data class Profile(val id: String, val name: String, val secret: String?, val stats: ProfileStats, val history: List<HistoryGame>) : ServerMessage
+    data class Bound(val id: String, val name: String) : ServerMessage
+    data object ProfileDeleted : ServerMessage
     data class Error(val msg: String) : ServerMessage
     data class Kicked(val msg: String) : ServerMessage
     data class Closed(val msg: String) : ServerMessage
@@ -184,6 +211,12 @@ sealed interface ServerMessage {
                 "chat" -> Chat(ChatMessage.from(o))
                 "chatlog" -> ChatLog(o.optJSONArray("messages")?.let { a -> List(a.length()) { ChatMessage.from(a.getJSONObject(it)) } } ?: emptyList())
                 "games" -> Games(o.optJSONArray("games")?.let { a -> List(a.length()) { GameSummary.from(a.getJSONObject(it)) } } ?: emptyList())
+                "profile" -> Profile(
+                    o.getString("id"), o.optString("name"), if (o.has("secret")) o.getString("secret") else null,
+                    ProfileStats.from(o.getJSONObject("stats")),
+                    o.optJSONArray("history")?.let { a -> List(a.length()) { HistoryGame.from(a.getJSONObject(it)) } } ?: emptyList())
+                "bound" -> Bound(o.getString("id"), o.optString("name"))
+                "profile_deleted" -> ProfileDeleted
                 "error" -> Error(o.optString("msg", "Something went wrong."))
                 "kicked" -> Kicked(o.optString("msg", "You were removed from the game."))
                 "closed" -> Closed(o.optString("msg", "The game ended."))
