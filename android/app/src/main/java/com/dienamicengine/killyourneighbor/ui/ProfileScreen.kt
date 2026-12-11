@@ -24,6 +24,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -33,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dienamicengine.killyourneighbor.GameViewModel
 import com.dienamicengine.killyourneighbor.HistoryGame
+import com.dienamicengine.killyourneighbor.Achievement
 import com.dienamicengine.killyourneighbor.ProfileStats
 import com.dienamicengine.killyourneighbor.SavedProfile
 import com.dienamicengine.killyourneighbor.UiState
@@ -91,6 +94,8 @@ private fun SignedIn(p: SavedProfile, ui: UiState, vm: GameViewModel) {
 
     Stats(v.stats)
 
+    Achievements(v.achievements)
+
     Button(vm::showCircles, Modifier.fillMaxWidth()) { Text("Circles and leaderboards") }
 
     Text("Recent games", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -137,6 +142,27 @@ private fun SignedIn(p: SavedProfile, ui: UiState, vm: GameViewModel) {
             confirmButton = { TextButton({ confirmDelete = false; vm.deleteProfile() }) { Text("Delete everything", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton({ confirmDelete = false }) { Text("Keep it") } },
         )
+    }
+}
+
+@Composable
+private fun Achievements(list: List<Achievement>) {
+    if (list.isEmpty()) return
+    Text("Achievements · ${list.count { it.done }} of ${list.size}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Panel {
+        list.forEach { a ->
+            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+                contentDescription = "${a.name}. ${a.text} " + if (a.done) "Earned." else "${a.progress} of ${a.goal}."
+            }, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (a.done) "★" else "☆", style = MaterialTheme.typography.titleLarge,
+                    color = if (a.done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+                Column(Modifier.weight(1f)) {
+                    Text(a.name, fontWeight = FontWeight.SemiBold, color = if (a.done) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(a.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (!a.done && a.goal > 1) Text("${a.progress}/${a.goal}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 

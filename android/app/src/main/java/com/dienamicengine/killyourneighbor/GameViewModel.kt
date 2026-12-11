@@ -23,7 +23,7 @@ data class Session(val code: String, val token: String)
 
 /** The profile page's content. [loading] is true while a request is out; [offline] means the last one got no answer. */
 data class ProfileView(
-    val stats: ProfileStats? = null, val history: List<HistoryGame> = emptyList(),
+    val stats: ProfileStats? = null, val history: List<HistoryGame> = emptyList(), val achievements: List<Achievement> = emptyList(),
     val loading: Boolean = false, val offline: Boolean = false, val showRecovery: Boolean = false,
 )
 
@@ -132,7 +132,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             when (val r = profileApi.open(p)) {
                 is ProfileResult.Ok -> {
                     if (r.profile.name != p.name) { profiles.rename(r.profile.name); rememberName(r.profile.name) }
-                    _ui.update { it.copy(profile = profiles.get(), profileView = it.profileView.copy(stats = r.profile.stats, history = r.profile.history, loading = false, offline = false)) }
+                    _ui.update { it.copy(profile = profiles.get(), profileView = it.profileView.copy(stats = r.profile.stats, history = r.profile.history, achievements = r.profile.achievements, loading = false, offline = false)) }
                 }
                 is ProfileResult.Refused -> { signedOut(); notice("That profile no longer exists, so this phone signed out of it.") }
                 else -> _ui.update { it.copy(profileView = it.profileView.copy(loading = false, offline = true)) }
