@@ -260,6 +260,24 @@ class Room:
                 return p
         return None
 
+    def summary(self, player):
+        """What a person's "My games" list shows about this game: public facts plus their own seat. No hands."""
+        g = self.game
+        seat = player.seat
+        turn = g.turn if self.stage == "round" and g is not None else None
+        return {
+            "code": self.code, "stage": self.stage, "mode": self.mode, "round": self.roundNo,
+            "names": list(self.names) if self.names else [p.name for p in self.players],
+            "seat": seat, "host": player.host,
+            "yourTurn": seat is not None and turn == seat,
+            "turnName": None if turn is None else self.names[turn],
+            "turnSecondsLeft": self._seconds_left(),
+            "total": None if seat is None or not self.totals else self.totals[seat],
+            "wins": None if seat is None or not self.wins else self.wins[seat],
+            "losingScore": self.losingScore,
+            "online": sum(p.connected for p in self.players),
+        }
+
     def connected_count(self):
         return sum(p.connected for p in self.players) + len(self.watchers)
 

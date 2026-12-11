@@ -201,10 +201,32 @@ def _find_room(app, client, raw_code):
     return room
 
 
+MAX_LOOKUPS = 20
+
+
+def _game_summaries(app, entries):
+    """The "My games" list: for each saved {code, token} that still holds a seat, a summary of that game.
+    Games that ended, or tokens that no longer match, are reported as gone. Tokens are never echoed back."""
+    if not isinstance(entries, list) or len(entries) > MAX_LOOKUPS:
+        raise RoomError("Bad message.")
+    out = []
+    for e in entries:
+        if not isinstance(e, dict) or not isinstance(e.get("code"), str):
+            raise RoomError("Bad message.")
+        code = normalize_code(e["code"])
+        room = app["rooms"].get(code)
+        player = room.player_by_token(e.get("token")) if room is not None else None
+        out.append(room.summary(player) if player is not None else {"code": code, "gone": True})
+    return out
+
+
 async def dispatch(app, client, data):
     t = data["t"]
     if t == "ping":
         await client.send({"t": "pong"})
+        return
+    if t == "games":
+        await client.send({"t": "games", "games": _game_summaries(app, data.get("games"))})
         return
 
     if client.room is None:
