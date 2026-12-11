@@ -91,6 +91,8 @@ private fun SignedIn(p: SavedProfile, ui: UiState, vm: GameViewModel) {
 
     Stats(v.stats)
 
+    Button(vm::showCircles, Modifier.fillMaxWidth()) { Text("Circles and leaderboards") }
+
     Text("Recent games", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     if (v.history.isEmpty()) {
         Text("Finished games show up here. Play a match to the end while signed in and it is counted.", style = MaterialTheme.typography.bodyMedium,
