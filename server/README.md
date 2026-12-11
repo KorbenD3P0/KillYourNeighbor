@@ -140,3 +140,21 @@ A code is 8 characters (case, spaces and dashes ignored), works once and expires
 held in memory only (a restart discards every code) and never written to disk. Limits: 10 codes per address per 10 minutes, 10 wrong
 codes per address per minute, 500 outstanding. The same seat token then works on both devices; whichever connected last holds the seat
 and the other is told the game was opened somewhere else.
+
+## Turn notifications (phones)
+In take-your-time games, a person who is away can be nudged when it becomes their turn. A phone registers a push token against a seat it
+holds, proving it with that seat's own token, so guests are covered and no profile is needed:
+
+| message | does | reply |
+|---|---|---|
+| `push_status` | whether the server can send notifications at all | `push_status {enabled}` |
+| `push_register {code, token, device}` | register a phone (an FCM token, 20 to 1024 characters) for the seat | `push_registered {code}` |
+| `push_unregister {code, token, device}` | stop notifying that phone for the seat | `push_unregistered {code}` |
+
+When the turn passes to a registered person who is not connected (and not on autopilot), the room sends one message, "It's your turn in game
+CODE", with data `{type: "turn", code}`: no hands, names or chat. At most one a minute per person, and at most five phones per seat (the
+oldest is dropped). A token Google reports as dead is forgotten. Tokens are saved with the game and go with it when the game ends.
+
+Sending uses Firebase Cloud Messaging with a Google service account: set `KYN_FCM_SERVICE_ACCOUNT` to the path of its JSON key file (readable
+only by the server's user). Without it `push_status` says `enabled: false` and registrations are refused, so apps never promise a
+notification the server can't send. Needs the `cryptography` package.
