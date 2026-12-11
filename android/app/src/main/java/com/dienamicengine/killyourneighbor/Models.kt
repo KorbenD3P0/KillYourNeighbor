@@ -238,6 +238,7 @@ sealed interface ServerMessage {
     data object Left : ServerMessage
     data object Replaced : ServerMessage
     data object Watching : ServerMessage
+    data class EmoteSeen(val seat: Int?, val name: String, val emote: String) : ServerMessage
     data object Pong : ServerMessage
     data object Unknown : ServerMessage
 
@@ -274,6 +275,7 @@ sealed interface ServerMessage {
                 "left" -> Left
                 "replaced" -> Replaced
                 "watching" -> Watching
+                "emote" -> EmoteSeen(o.intOrNull("seat"), o.optString("name"), o.optString("emote"))
                 "pong" -> Pong
                 else -> Unknown
             }
