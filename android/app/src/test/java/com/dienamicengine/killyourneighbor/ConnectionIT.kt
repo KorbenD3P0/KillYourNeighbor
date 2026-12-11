@@ -62,4 +62,26 @@ class ConnectionIT {
             assertFalse(conn.connected.value)
         } finally { conn.close() }
     }
+
+    @Test fun myGamesListsALiveGameAndMarksAnEndedOneGone() = runBlocking {
+        assumeNotNull(url)
+        val conn = KynConnection(GlobalScope, url!!, KynConnection.DEFAULT_ORIGIN, reconnectMessage = { null })
+        try {
+            val helloWait = async(Dispatchers.Default) { withTimeout(8000) { conn.messages.first { it is ServerMessage.Hello } } }
+            conn.connect(json("t" to "create", "name" to "Lister", "cpus" to 1))
+            val hello = helloWait.await() as ServerMessage.Hello
+            val saved = listOf(SavedGame(hello.code, hello.token, "Lister", 0), SavedGame("ZZZZ", "nope", "Lister", 0))
+            val out = GamesLookup(url!!).summaries(saved)!!
+            assertEquals(2, out.size)
+            assertFalse(out[0].gone)
+            assertEquals("lobby", out[0].stage)
+            assertTrue(out[0].host)
+            assertTrue(out[1].gone)
+        } finally { conn.close() }
+    }
+
+    @Test fun myGamesGivesNullWhenTheServerCannotBeReached() = runBlocking {
+        assertNull(GamesLookup("ws://127.0.0.1:1/ws").summaries(listOf(SavedGame("AAAA", "t", "x", 0)), timeoutMs = 3000))
+        assertEquals(emptyList<GameSummary>(), GamesLookup("ws://127.0.0.1:1/ws").summaries(emptyList()))
+    }
 }
