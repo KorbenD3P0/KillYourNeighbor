@@ -8,6 +8,7 @@ public facts, via the engine's Game.view()/view_events(). Tokens are sent once, 
 "hello", and never in any broadcast.
 """
 import asyncio
+import collections
 import hmac
 import os
 import random
@@ -33,6 +34,9 @@ NAME_MAX = 16
 LOSING_MIN, LOSING_MAX = 50, 1000          # range a host may pick for the match losing score
 DECKS_MIN, DECKS_MAX = 1, 8                # decks a host may shuffle together (more decks, more penalty cards)
 TURN_LIMITS = (0, 12, 24, 72)              # hours a "take your time" player may take before a CPU plays the turn (0 = never)
+CHAT_MAX = 200                             # characters in one chat message
+CHAT_KEEP = 100                            # messages remembered per game (so a returning player can catch up)
+CHAT_BURST, CHAT_WINDOW = 6, 10.0          # at most this many messages per player per this many seconds
 NOT_OPEN = "No open game with that code (it may be full or already started)."
 BAD_INVITE = "That invitation isn't valid. It may already have been used; ask the host for a new link."
 
@@ -109,6 +113,17 @@ def clean_name(raw):
     return text
 
 
+def clean_chat(raw):
+    """A chat line as plain text: control and direction-override characters removed, spaces collapsed."""
+    if not isinstance(raw, str):
+        raise RoomError("Type a message first.")
+    text = "".join(ch for ch in raw if unicodedata.category(ch)[0] != "C")
+    text = re.sub(r"\s+", " ", text).strip()[:CHAT_MAX].strip()
+    if not text:
+        raise RoomError("Type a message first.")
+    return text
+
+
 class Player:
     def __init__(self, name):
         self.name = name
@@ -118,6 +133,7 @@ class Player:
         self.seat = None
         self.autopilot = False
         self.gone_at = None
+        self.chat_times = collections.deque()
 
     @property
     def connected(self):
@@ -133,6 +149,7 @@ class Room:
         self.turnStart = None       # slow mode: wall-clock time the current turn began
         self.invites = {}           # slow mode: seat -> secret invite key, for seats nobody has claimed yet
         self.shareKey = None        # slow mode: one key that takes the next open seat, for a link to hand to a group
+        self.chat = []              # the last CHAT_KEEP messages: {"name", "text", "ts", "system"?}
         self.touched_wall = time.time()
         self.cfg = cfg
         self.rng = rng or random.Random()
@@ -247,6 +264,7 @@ class Room:
             self._attach(player, client)
             self._touch()
             await self._send(client, self._hello(player))
+            await self._send_chat_log(client)
             await self._send_lobby()
             return player
 
@@ -271,6 +289,7 @@ class Room:
             self.roundNo = 0
             self._attach(host, client)
             await self._send(client, self._hello(host))
+            await self._send_chat_log(client)
             await self._new_round()
             return host
 
@@ -298,6 +317,7 @@ class Room:
             self._touch()
             await self._send(client, self._hello(player))
             await self._send(client, self.build_state(seat, 0))
+            await self._send_chat_log(client)
             await self._send_presence(except_client=client)
             self._wake.set()
             return player
@@ -319,6 +339,7 @@ class Room:
             else:
                 await self._send(client, self.build_state(player.seat, 0))
                 await self._send_presence()
+            await self._send_chat_log(client)
             self._wake.set()
             return player
 
@@ -333,6 +354,7 @@ class Room:
                 await self._send(client, self._lobby_msg(None))
             else:
                 await self._send(client, self.build_state(None, 0))
+            await self._send_chat_log(client)
 
     async def disconnect(self, client):
         async with self.lock:
@@ -443,6 +465,43 @@ class Room:
     async def leave(self, player):
         async with self.lock:
             await self._remove(player, None)
+
+    # ------------------------------------------------------------------- chat
+
+    def _add_chat(self, name, text, system=False, seat=None):
+        msg = {"name": name or "", "seat": seat, "text": text, "ts": int(time.time() * 1000)}
+        if system:
+            msg["system"] = True
+        self.chat.append(msg)
+        del self.chat[:-CHAT_KEEP]
+        return msg
+
+    async def chat_say(self, player, text):
+        """A line of table talk from a seated player. Everyone at the table (and any table screen) gets it."""
+        async with self.lock:
+            text = clean_chat(text)
+            now = time.monotonic()
+            q = player.chat_times
+            while q and now - q[0] > CHAT_WINDOW:
+                q.popleft()
+            if len(q) >= CHAT_BURST:
+                raise RoomError("Slow down a little.")
+            q.append(now)
+            msg = self._add_chat(player.name, text, seat=player.seat)
+            self._touch()
+            await self._broadcast_chat(msg)
+
+    async def _broadcast_chat(self, msg, except_client=None):
+        out = {"t": "chat", **msg}
+        for p in list(self.players):
+            if p.client and p.client is not except_client:
+                await self._send(p.client, out)
+        for w in list(self.watchers):
+            if w is not except_client:
+                await self._send(w, out)
+
+    async def _send_chat_log(self, client):
+        await self._send(client, {"t": "chatlog", "messages": list(self.chat)})
 
     def _player_for(self, seat):
         if not isinstance(seat, int) or isinstance(seat, bool):
@@ -767,6 +826,7 @@ class Room:
             "players": [{"name": p.name, "token": p.token, "host": p.host, "seat": p.seat} for p in self.players],
             "invites": {str(k): v for k, v in self.invites.items()},
             "shareKey": self.shareKey,
+            "chat": self.chat,
             "touched": self.touched_wall,
             "game": self.game.to_dict() if self.game is not None else None,
         }
@@ -805,6 +865,12 @@ class Room:
         if room.shareKey is not None and not isinstance(room.shareKey, str):
             raise ValueError("bad invites")
         room._sync_share()
+        for entry in data.get("chat", []):
+            if isinstance(entry, dict) and isinstance(entry.get("text"), str) and isinstance(entry.get("name"), str):
+                room.chat.append({"name": entry["name"][:NAME_MAX], "seat": entry.get("seat") if isinstance(entry.get("seat"), int) else None,
+                                  "text": entry["text"][:CHAT_MAX], "ts": int(entry.get("ts") or 0),
+                                  **({"system": True} if entry.get("system") else {})})
+        del room.chat[:-CHAT_KEEP]
         room._cursor = len(room.game.events)
         room.touched_wall = float(data["touched"])
         room.turnStart = time.time()      # downtime must not count against anyone's turn

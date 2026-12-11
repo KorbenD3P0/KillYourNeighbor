@@ -260,6 +260,8 @@ async def dispatch(app, client, data):
         await room.next_round(player)
     elif t == "rematch":
         await room.rematch(player)
+    elif t == "chat":
+        await room.chat_say(player, data.get("text"))
     elif t == "leave":
         await room.leave(player)
     else:

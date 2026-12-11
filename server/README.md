@@ -14,8 +14,8 @@ own seat's view (own hand plus public facts).
 Client to server: `create {name, code?, cpus?, startEffects?, losingScore?, decks?, mode?, seats?, turnLimit?}`, `join {code, name}`, `rejoin {code, token}`,
 `claim {code, key, name}` (take an open seat in a take-your-time game), `watch {code}` (table screen: public view only), then `config {cpus?, startEffects?, losingScore?, decks?}`, `start`,
 `act {action}` (`{"type":"play","index":i}` / `{"type":"draw"}` / `{"type":"suit","suit":"Hearts"}`; also, at any time and not turn-bound, `{"type":"knock"}` and `{"type":"callout","target":seat}`),
-`next`, `rematch`, `kick {seat}`, `skip`, `reissue {seat}`, `leave`, `ping`. In a live game only the host may config/start/kick/next/rematch; `skip` and `reissue` are host-only take-your-time tools.
-Server to client: `hello` (carries the private token, sent once), `lobby`, `state`, `watching`, `error`,
+`chat {text}`, `next`, `rematch`, `kick {seat}`, `skip`, `reissue {seat}`, `leave`, `ping`. In a live game only the host may config/start/kick/next/rematch; `skip` and `reissue` are host-only take-your-time tools.
+Server to client: `hello` (carries the private token, sent once), `lobby`, `state`, `chat`, `chatlog`, `watching`, `error`,
 `kicked`, `left`, `replaced`, `closed`, `pong`.
 
 ## Rules of the room
@@ -63,3 +63,9 @@ The host's `state` carries `shareKey` as well as the per-seat `invites`. `claim`
 seat, so one link in a group chat fills the table in arrival order; per-seat keys still reserve a particular seat. The
 share key exists only while a seat is open, is saved with the game, and the host can replace it with `reissue {seat:"share"}`.
 Wrong keys of either kind count against the per-IP guess limit.
+
+## Table talk
+`chat {text}` from any seated player (lobby or game) reaches everyone at the table and every table screen as
+`chat {name, seat, text, ts}`; table screens can read but not write. Text is plain (control and direction-override
+characters stripped, 200 characters), at most 6 messages per player per 10 s. The last 100 messages are kept, sent as
+`chatlog` to anyone who joins, rejoins, claims a seat or opens a table screen, and saved with take-your-time games.
