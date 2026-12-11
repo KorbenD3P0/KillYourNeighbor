@@ -1,0 +1,33 @@
+{
+ "t": "circle",
+ "id": 1,
+ "name": "House",
+ "code": "DMLWXP",
+ "owner": true,
+ "board": [
+  {
+   "id": "8QRL4U9Y",
+   "name": "Ann",
+   "you": true,
+   "owner": true,
+   "games": 0,
+   "won": 0,
+   "lost": 0,
+   "roundsWon": 0,
+   "bestWinningScore": null,
+   "rank": 1
+  },
+  {
+   "id": "46U6VLUK",
+   "name": "Bo",
+   "you": false,
+   "owner": false,
+   "games": 0,
+   "won": 0,
+   "lost": 0,
+   "roundsWon": 0,
+   "bestWinningScore": null,
+   "rank": 1
+  }
+ ]
+}

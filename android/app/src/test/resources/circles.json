@@ -1,0 +1,12 @@
+{
+ "t": "circles",
+ "circles": [
+  {
+   "id": 1,
+   "name": "House",
+   "code": "DMLWXP",
+   "owner": true,
+   "members": 2
+  }
+ ]
+}

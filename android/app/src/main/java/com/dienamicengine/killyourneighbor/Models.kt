@@ -164,6 +164,25 @@ data class ProfileStats(val games: Int, val won: Int, val lost: Int, val roundsW
     }
 }
 
+/** One circle in the list of circles a profile is in. */
+data class CircleSummary(val id: Int, val name: String, val code: String, val owner: Boolean, val members: Int) {
+    companion object {
+        fun from(o: JSONObject) = CircleSummary(o.getInt("id"), o.optString("name"), o.optString("code"), o.optBoolean("owner"), o.optInt("members"))
+    }
+}
+
+/** One member's line on a circle's leaderboard. [id] is the member's public profile id, used by the owner to remove them. */
+data class BoardRow(
+    val id: String, val name: String, val you: Boolean, val owner: Boolean, val rank: Int,
+    val games: Int, val won: Int, val lost: Int, val roundsWon: Int, val bestWinningScore: Int?,
+) {
+    companion object {
+        fun from(o: JSONObject) = BoardRow(
+            o.getString("id"), o.optString("name"), o.optBoolean("you"), o.optBoolean("owner"), o.optInt("rank"),
+            o.optInt("games"), o.optInt("won"), o.optInt("lost"), o.optInt("roundsWon"), o.intOrNull("bestWinningScore"))
+    }
+}
+
 data class HistoryOther(val name: String, val cpu: Boolean, val total: Int, val won: Boolean)
 
 /** One finished match in a profile's history: [total] and [roundWins] are this profile's own. */
@@ -190,6 +209,8 @@ sealed interface ServerMessage {
     data class Games(val games: List<GameSummary>) : ServerMessage
     /** [secret] is present only in the reply to profile_new. */
     data class Profile(val id: String, val name: String, val secret: String?, val stats: ProfileStats, val history: List<HistoryGame>) : ServerMessage
+    data class Circles(val circles: List<CircleSummary>) : ServerMessage
+    data class Circle(val id: Int, val name: String, val code: String, val owner: Boolean, val board: List<BoardRow>) : ServerMessage
     data class Bound(val id: String, val name: String) : ServerMessage
     data object ProfileDeleted : ServerMessage
     data class Error(val msg: String) : ServerMessage
@@ -215,6 +236,9 @@ sealed interface ServerMessage {
                     o.getString("id"), o.optString("name"), if (o.has("secret")) o.getString("secret") else null,
                     ProfileStats.from(o.getJSONObject("stats")),
                     o.optJSONArray("history")?.let { a -> List(a.length()) { HistoryGame.from(a.getJSONObject(it)) } } ?: emptyList())
+                "circles" -> Circles(o.optJSONArray("circles")?.let { a -> List(a.length()) { CircleSummary.from(a.getJSONObject(it)) } } ?: emptyList())
+                "circle" -> Circle(o.getInt("id"), o.optString("name"), o.optString("code"), o.optBoolean("owner"),
+                    o.optJSONArray("board")?.let { a -> List(a.length()) { BoardRow.from(a.getJSONObject(it)) } } ?: emptyList())
                 "bound" -> Bound(o.getString("id"), o.optString("name"))
                 "profile_deleted" -> ProfileDeleted
                 "error" -> Error(o.optString("msg", "Something went wrong."))

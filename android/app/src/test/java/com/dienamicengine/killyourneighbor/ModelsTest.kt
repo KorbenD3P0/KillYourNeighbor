@@ -114,4 +114,21 @@ class ModelsTest {
         assertEquals(ServerMessage.ProfileDeleted, ServerMessage.parse("""{"t":"profile_deleted"}"""))
         assertEquals(ServerMessage.Bound("ABCD2345", "Ann"), ServerMessage.parse("""{"t":"bound","id":"ABCD2345","name":"Ann"}"""))
     }
+
+    @Test fun circleListParses() {
+        val m = ServerMessage.parse(fixture("circles")) as ServerMessage.Circles
+        assertEquals(listOf(CircleSummary(1, "House", m.circles[0].code, true, 2)), m.circles)
+        assertEquals(6, m.circles[0].code.length)
+    }
+
+    @Test fun circleBoardParses() {
+        val m = ServerMessage.parse(fixture("circle")) as ServerMessage.Circle
+        assertEquals("House", m.name)
+        assertTrue(m.owner)
+        assertEquals(listOf("Ann", "Bo"), m.board.map { it.name })
+        assertEquals(listOf(true, false), m.board.map { it.you })
+        assertEquals(listOf(1, 1), m.board.map { it.rank })
+        assertNull(m.board[0].bestWinningScore)
+        assertEquals(8, m.board[0].id.length)
+    }
 }
