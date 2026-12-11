@@ -106,6 +106,7 @@ private fun Header(ui: UiState, s: GameState, vm: GameViewModel, onOpenChat: () 
                         Text("Pop-ups"); Switch(ui.popupsOn, { vm.setPopups(it) })
                     }
                 }, onClick = { vm.setPopups(!ui.popupsOn) })
+                DropdownMenuItem(text = { Text("My games") }, onClick = { menu = false; vm.toTitle() })
                 DropdownMenuItem(text = { Text("Leave game") }, onClick = { menu = false; confirmLeave = true })
             }
         }
@@ -114,7 +115,7 @@ private fun Header(ui: UiState, s: GameState, vm: GameViewModel, onOpenChat: () 
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
             title = { Text("Leave this game?") },
-            text = { Text(if (s.slow) "A CPU takes your seat and you can’t come back. (To just take a break, close the app instead.)"
+            text = { Text(if (s.slow) "A CPU takes your seat and you can’t come back. (To just take a break, choose My games instead and the game waits for you.)"
                           else "A CPU takes your seat for the rest of the game.") },
             confirmButton = { TextButton({ confirmLeave = false; vm.leave() }) { Text("Leave", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton({ confirmLeave = false }) { Text("Stay") } },

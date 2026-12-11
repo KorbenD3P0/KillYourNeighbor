@@ -77,6 +77,7 @@ fun LobbyScreen(ui: UiState, vm: GameViewModel, onOpenChat: () -> Unit, modifier
                 style = MaterialTheme.typography.bodySmall)
         }
         OutlinedButton(onOpenChat, Modifier.fillMaxWidth()) { Text(if (ui.unread > 0) "Table talk (${ui.unread} new)" else "Table talk") }
+        OutlinedButton(vm::toTitle, Modifier.fillMaxWidth()) { Text("My games") }
         OutlinedButton(vm::leave, Modifier.fillMaxWidth()) { Text("Leave") }
     }
 }
