@@ -109,7 +109,7 @@ class KynConnection(
     }
 
     companion object {
-        const val DEFAULT_URL = "wss://play.dienamic-engine.com/ws"
+        val DEFAULT_URL: String = BuildConfig.WS_URL
         /** The server only accepts connections from the site's own origins; the app presents the site's. */
         const val DEFAULT_ORIGIN = "https://dienamic-engine.com"
     }

@@ -20,6 +20,11 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+        // For testing only: ./gradlew -PkynWs=ws://10.0.2.2:8799/ws points the app at a server on the dev machine (the emulator's
+        // name for it). Without the property the app always uses the live server, and cleartext traffic stays off.
+        val wsOverride = (project.findProperty("kynWs") as String?)?.takeIf { it.isNotBlank() }
+        buildConfigField("String", "WS_URL", "\"${wsOverride ?: "wss://play.dienamic-engine.com/ws"}\"")
+        manifestPlaceholders["cleartext"] = (wsOverride?.startsWith("ws://") == true).toString()
     }
 
     signingConfigs {
@@ -47,7 +52,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
