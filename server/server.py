@@ -17,6 +17,7 @@ from rooms import (MAX_PLAYERS, Config, check_decks, check_losing_score, check_s
                    normalize_code, random_code, validate_custom_code, NOT_OPEN, BAD_INVITE)
 from circles import Circles
 from handoff import Handoffs, TTL as HANDOFF_TTL
+from push import INVALID, sender_from_env
 from profiles import Profiles, ProfileError
 from store import Store
 
@@ -84,12 +85,13 @@ def client_ip(request):
     return request.remote or "unknown"
 
 
-def make_app(cfg=None, allowed_origins=None, dev=False, data_dir=None):
+def make_app(cfg=None, allowed_origins=None, dev=False, data_dir=None, pusher=None):
     """data_dir: where take-your-time games are saved and reloaded. None keeps them in memory only (tests)."""
     cfg = cfg or Config()
     app = web.Application()
     app["cfg"] = cfg
     app["rooms"] = {}
+    app["pusher"] = pusher if pusher is not None else sender_from_env(os.environ)    # phone notifications; off without a service account
     app["store"], app["store_error"] = None, None
     if data_dir:
         try:
@@ -121,6 +123,7 @@ def make_app(cfg=None, allowed_origins=None, dev=False, data_dir=None):
     app["new_profile"] = Limiter(10, 3600)   # profiles made per IP per hour
     app["profile_fail"] = Limiter(10, 60)    # wrong profile secrets per IP per minute
     app["circle_fail"] = Limiter(10, 60)     # wrong circle codes per IP per minute
+    app["push_reg"] = Limiter(30, 60)        # device registrations per IP per minute
     app["handoffs"] = Handoffs()             # transfer codes, in memory only
     app["handoff_new"] = Limiter(10, 600)    # transfer codes issued per IP per 10 minutes
     app["handoff_fail"] = Limiter(10, 60)    # wrong transfer codes per IP per minute
@@ -154,7 +157,7 @@ async def _load_saved(app):
     for data in store.load_all():
         try:
             room = Room.from_dict(data, app["cfg"], store=store, on_empty=lambda r: rooms.pop(r.code, None),
-                                  on_result=_result_recorder(app))
+                                  on_result=_result_recorder(app), notify=_turn_notifier(app))
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             print(f"kyn: could not restore saved game {data.get('code')!r}: {e}", file=sys.stderr)
             continue
@@ -339,6 +342,47 @@ async def _circle_message(app, client, t, data):
         raise RoomError(str(e))
 
 
+def _turn_notifier(app):
+    """What a room calls when it is an away player's turn: one short message to each phone registered for the seat."""
+    async def notify(room, player):
+        sender = app["pusher"]
+        if not sender.enabled:
+            return
+        for device in list(player.devices):
+            if await sender.send(device, "Kill Your Neighbor", f"It's your turn in game {room.code}.",
+                                 {"type": "turn", "code": room.code}) == INVALID:
+                await room.drop_device(player, device)       # the app was uninstalled or the token rotated
+    return notify
+
+
+async def _push_message(app, client, t, data):
+    """push_status / push_register / push_unregister. A phone proves it holds a seat with the seat's own token."""
+    if t == "push_status":
+        await client.send({"t": "push_status", "enabled": bool(app["pusher"].enabled)})
+        return
+    if app["push_reg"].blocked(client.ip):
+        raise RoomError("Slow down a little.")
+    app["push_reg"].hit(client.ip)
+    if not app["pusher"].enabled:
+        raise RoomError("Notifications aren't available right now.")
+    device = data.get("device")
+    if not isinstance(device, str) or not 20 <= len(device) <= 1024 or any(ch.isspace() for ch in device):
+        raise RoomError("Bad message.")
+    if app["join_fail"].blocked(client.ip):
+        raise RoomError("Too many tries. Wait a minute and try again.")
+    room = app["rooms"].get(normalize_code(data.get("code")))
+    player = room.player_by_token(data.get("token")) if room is not None else None
+    if player is None or room.mode != "slow":
+        app["join_fail"].hit(client.ip)
+        raise RoomError("That game is no longer available.")
+    if t == "push_register":
+        await room.add_device(player, device)
+        await client.send({"t": "push_registered", "code": room.code})
+    else:
+        await room.drop_device(player, device)
+        await client.send({"t": "push_unregistered", "code": room.code})
+
+
 async def _handoff_message(app, client, t, data):
     """handoff_new: bundle a profile and/or seats under a one-time code. handoff_claim: redeem a code on the new device."""
     if t == "handoff_claim":
@@ -404,6 +448,9 @@ async def dispatch(app, client, data):
         return
     if t in ("profile_new", "profile_get", "profile_rename", "profile_delete"):
         await _profile_message(app, client, t, data)
+        return
+    if t in ("push_status", "push_register", "push_unregister"):
+        await _push_message(app, client, t, data)
         return
     if t in ("handoff_new", "handoff_claim"):
         await _handoff_message(app, client, t, data)
@@ -520,7 +567,8 @@ async def _create(app, client, data):
         check_turn_limit(turn_limit)
     app["create"].hit(client.ip)
     room = Room(code, app["cfg"], on_empty=lambda r: rooms.pop(r.code, None), mode=mode,
-                store=app["store"] if mode == "slow" else None, on_result=_result_recorder(app))
+                store=app["store"] if mode == "slow" else None, on_result=_result_recorder(app),
+                notify=_turn_notifier(app))
     rooms[code] = room
     try:
         if mode == "slow":
