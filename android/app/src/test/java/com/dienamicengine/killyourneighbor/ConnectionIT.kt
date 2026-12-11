@@ -1,0 +1,65 @@
+package com.dienamicengine.killyourneighbor
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+import org.junit.Assume.assumeNotNull
+import org.junit.Assert.*
+import org.junit.Test
+
+/**
+ * Talks to a real server. Skipped unless KYN_TEST_WS is set, e.g. start `python3 server/server.py` with KYN_PORT=8799
+ * (NOT in dev mode, so the origin check is really applied) and run with KYN_TEST_WS=ws://127.0.0.1:8799/ws.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConnectionIT {
+    private val url: String? = System.getenv("KYN_TEST_WS")
+
+    private fun json(vararg p: Pair<String, Any?>) = JSONObject(mapOf(*p))
+
+    @Test fun createChatAndRejoinAfterADrop() = runBlocking {
+        assumeNotNull(url)
+        var session: Pair<String, String>? = null
+        val conn = KynConnection(GlobalScope, url!!, KynConnection.DEFAULT_ORIGIN, reconnectMessage = {
+            session?.let { json("t" to "rejoin", "code" to it.first, "token" to it.second) }
+        })
+        try {
+            val helloWait = async(Dispatchers.Default) { withTimeout(8000) { conn.messages.first { it is ServerMessage.Hello } } }
+            conn.connect(json("t" to "create", "name" to "Tester", "cpus" to 1))
+            val hello = helloWait.await() as ServerMessage.Hello
+            session = hello.code to hello.token
+            assertTrue(hello.host)
+
+            val chat = async(Dispatchers.Default) { withTimeout(8000) { conn.messages.first { it is ServerMessage.Chat } } }
+            delay(200)
+            assertTrue(conn.send(json("t" to "chat", "text" to "from the app")))
+            assertEquals("from the app", (chat.await() as ServerMessage.Chat).message.text)
+
+            // the line drops: the connection must slip back into the same room by itself
+            val back = async(Dispatchers.Default) { withTimeout(15000) { conn.messages.first { it is ServerMessage.Hello } } }
+            delay(200)
+            conn.dropForTest()
+            val again = back.await() as ServerMessage.Hello
+            assertEquals(hello.code, again.code)
+            assertTrue(again.host)
+        } finally {
+            conn.close()
+        }
+    }
+
+    @Test fun aWrongOriginIsRefused() = runBlocking {
+        assumeNotNull(url)
+        val conn = KynConnection(GlobalScope, url!!, "https://evil.example", reconnectMessage = { null })
+        try {
+            conn.connect(json("t" to "create", "name" to "Nope"))
+            delay(1500)
+            assertFalse(conn.connected.value)
+        } finally { conn.close() }
+    }
+}
