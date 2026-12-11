@@ -97,6 +97,20 @@ class ModelsTest {
         assertTrue(m.history.isEmpty())
     }
 
+    @Test fun anEmoteIsParsedWithItsSeatOrWithoutOne() {
+        val seated = ServerMessage.parse("""{"t":"emote","seat":1,"name":"Bo","emote":"clap"}""") as ServerMessage.EmoteSeen
+        assertEquals(Triple(1, "Bo", "clap"), Triple(seated.seat, seated.name, seated.emote))
+        val lobby = ServerMessage.parse("""{"t":"emote","seat":null,"name":"Bo","emote":"fire"}""") as ServerMessage.EmoteSeen
+        assertNull(lobby.seat)
+    }
+
+    @Test fun everyEmoteHasADistinctIdAnIconAndWords() {
+        assertEquals(Emotes.ALL.size, Emotes.ALL.map { it.id }.toSet().size)
+        assertTrue(Emotes.ALL.all { it.icon.isNotBlank() && it.label.isNotBlank() })
+        assertEquals("Nice one", Emotes.find("clap")?.label)
+        assertNull(Emotes.find("nope"))
+    }
+
     @Test fun openedProfileCarriesItsAchievements() {
         val list = (ServerMessage.parse(fixture("profile_get")) as ServerMessage.Profile).achievements
         assertEquals(10, list.size)

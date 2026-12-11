@@ -188,4 +188,30 @@ class ConnectionIT {
             assertTrue((err.await() as ServerMessage.Error).msg.isNotBlank())
         } finally { screen.close() }
     }
+
+    @Test fun theServerAcceptsEveryReactionTheAppOffers() = runBlocking {
+        assumeNotNull(url)
+        val host = KynConnection(GlobalScope, url!!, KynConnection.DEFAULT_ORIGIN, reconnectMessage = { null })
+        val guest = KynConnection(GlobalScope, url, KynConnection.DEFAULT_ORIGIN, reconnectMessage = { null })
+        try {
+            val helloWait = async(Dispatchers.Default) { withTimeout(8000) { host.messages.first { it is ServerMessage.Hello } } }
+            host.connect(json("t" to "create", "name" to "Hosty", "cpus" to 0))
+            val code = (helloWait.await() as ServerMessage.Hello).code
+            val guestIn = async(Dispatchers.Default) { withTimeout(8000) { guest.messages.first { it is ServerMessage.Hello } } }
+            guest.connect(json("t" to "join", "code" to code, "name" to "Guesty"))
+            guestIn.await()
+            delay(300)
+            // the server allows a short burst per player, so share the list between the two of them
+            val half = Emotes.ALL.size / 2
+            for ((conn, ids) in listOf(host to Emotes.ALL.take(half), guest to Emotes.ALL.drop(half))) {
+                for (e in ids) {
+                    val seen = async(Dispatchers.Default) { withTimeout(8000) { host.messages.first { it is ServerMessage.EmoteSeen || it is ServerMessage.Error } } }
+                    delay(100)
+                    assertTrue(conn.send(json("t" to "emote", "emote" to e.id)))
+                    val m = seen.await()
+                    assertTrue("${e.id} was refused: $m", m is ServerMessage.EmoteSeen && m.emote == e.id)
+                }
+            }
+        } finally { host.close(); guest.close() }
+    }
 }
