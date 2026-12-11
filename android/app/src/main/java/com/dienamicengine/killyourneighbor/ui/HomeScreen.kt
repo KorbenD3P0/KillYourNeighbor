@@ -38,6 +38,7 @@ fun HomeScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifier) {
     var joinCode by rememberSaveable(ui.prefillCode) { mutableStateOf(ui.prefillCode) }
     var joinName by rememberSaveable(ui.savedName) { mutableStateOf(ui.savedName) }
     var pasted by rememberSaveable { mutableStateOf("") }
+    var watchCode by rememberSaveable { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("MULTIPLAYER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -62,6 +63,13 @@ fun HomeScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifier) {
             OutlinedTextField(joinName, { joinName = it.take(16) }, label = { Text("Your name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Button({ vm.join(joinCode, joinName.trim()) }, Modifier.fillMaxWidth(),
                 enabled = joinCode.isNotBlank() && joinName.isNotBlank() && !ui.busy) { Text(if (ui.busy) "Connecting…" else "Join") }
+        }
+        Panel("Show a game on this screen") {
+            Text("Put the table on a tablet, or on a phone cast to a TV, so everyone in the room can see the scores, the top card and whose turn it is. " +
+                "It shows no one\u2019s hand and has no controls.", style = MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(watchCode, { watchCode = it.uppercase().take(24) }, label = { Text("Game code") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters), modifier = Modifier.fillMaxWidth())
+            OutlinedButton({ vm.watch(watchCode) }, Modifier.fillMaxWidth(), enabled = watchCode.isNotBlank() && !ui.busy) { Text("Show on this screen") }
         }
         HostPanel(ui, vm)
         Text("Your display name is shown to the other players in your game and is not saved on the server. " +
