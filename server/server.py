@@ -15,6 +15,7 @@ from aiohttp import WSMsgType, web
 
 from rooms import (MAX_PLAYERS, Config, check_decks, check_losing_score, check_seats, check_turn_limit, Room, RoomError,
                    normalize_code, random_code, validate_custom_code, NOT_OPEN, BAD_INVITE)
+from circles import Circles
 from profiles import Profiles, ProfileError
 from store import Store
 
@@ -104,6 +105,7 @@ def make_app(cfg=None, allowed_origins=None, dev=False, data_dir=None):
         else:
             db_path = ":memory:"                               # tests
         app["profiles"] = Profiles(db_path)
+        app["circles"] = Circles(app["profiles"])
         if db_path != ":memory:":
             os.chmod(db_path, 0o600)
     except Exception as e:     # live games must still work if the profile database is unusable
@@ -117,6 +119,7 @@ def make_app(cfg=None, allowed_origins=None, dev=False, data_dir=None):
     app["create"] = Limiter(8, 600)          # rooms created per IP per 10 minutes
     app["new_profile"] = Limiter(10, 3600)   # profiles made per IP per hour
     app["profile_fail"] = Limiter(10, 60)    # wrong profile secrets per IP per minute
+    app["circle_fail"] = Limiter(10, 60)     # wrong circle codes per IP per minute
     app["conns"] = collections.Counter()
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/health", health)
@@ -286,6 +289,52 @@ async def _profile_message(app, client, t, data):
         raise RoomError(str(e))
 
 
+CIRCLE_MESSAGES = ("circle_list", "circle_new", "circle_join", "circle_get", "circle_leave", "circle_remove", "circle_rename")
+
+
+async def _circle_message(app, client, t, data):
+    """Circles: every message proves the profile first, so only members see a circle's names and numbers."""
+    profiles = _own_profile(app, client, data)
+    circles = app["circles"]
+    pid = data["id"]
+
+    def circle_id():
+        cid = data.get("circle")
+        if isinstance(cid, bool) or not isinstance(cid, int):
+            raise RoomError("Bad message.")
+        return cid
+    try:
+        if t == "circle_list":
+            await client.send({"t": "circles", "circles": circles.mine(pid)})
+        elif t == "circle_new":
+            await client.send({"t": "circle", **circles.board(pid, circles.create(pid, data.get("name")))})
+        elif t == "circle_join":
+            if app["circle_fail"].blocked(client.ip):
+                raise RoomError("Too many tries. Wait a minute and try again.")
+            try:
+                cid = circles.join(pid, data.get("code"))
+            except ProfileError:
+                app["circle_fail"].hit(client.ip)
+                raise
+            await client.send({"t": "circle", **circles.board(pid, cid)})
+        elif t == "circle_get":
+            await client.send({"t": "circle", **circles.board(pid, circle_id())})
+        elif t == "circle_leave":
+            circles.leave(pid, circle_id())
+            await client.send({"t": "circles", "circles": circles.mine(pid)})
+        elif t == "circle_remove":
+            member = data.get("member")
+            if not isinstance(member, str):
+                raise RoomError("Bad message.")
+            circles.remove(pid, circle_id(), member)
+            await client.send({"t": "circle", **circles.board(pid, circle_id())})
+        else:
+            circles.rename(pid, circle_id(), data.get("name"))
+            await client.send({"t": "circle", **circles.board(pid, circle_id())})
+    except ProfileError as e:
+        raise RoomError(str(e))
+
+
 def _game_summaries(app, entries):
     """The "My games" list: for each saved {code, token} that still holds a seat, a summary of that game.
     Games that ended, or tokens that no longer match, are reported as gone. Tokens are never echoed back."""
@@ -312,6 +361,9 @@ async def dispatch(app, client, data):
         return
     if t in ("profile_new", "profile_get", "profile_rename", "profile_delete"):
         await _profile_message(app, client, t, data)
+        return
+    if t in CIRCLE_MESSAGES:
+        await _circle_message(app, client, t, data)
         return
 
     if client.room is None:
