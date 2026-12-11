@@ -84,4 +84,25 @@ class ConnectionIT {
         assertNull(GamesLookup("ws://127.0.0.1:1/ws").summaries(listOf(SavedGame("AAAA", "t", "x", 0)), timeoutMs = 3000))
         assertEquals(emptyList<GameSummary>(), GamesLookup("ws://127.0.0.1:1/ws").summaries(emptyList()))
     }
+
+    @Test fun profileLifecycleAgainstARealServer() = runBlocking {
+        assumeNotNull(url)
+        val api = ProfileApi(url!!)
+        val made = (api.create("Tester") as ProfileResult.Ok).profile
+        val me = SavedProfile(made.id, made.secret!!, made.name)
+        assertEquals(0, made.stats.games)
+
+        val opened = (api.open(me) as ProfileResult.Ok).profile
+        assertNull(opened.secret)
+        assertEquals("Tester", opened.name)
+
+        assertTrue(api.openWith(me.id, "not-the-secret") is ProfileResult.Refused)
+        assertEquals("Renamed", ((api.rename(me, "Renamed")) as ProfileResult.Ok).profile.name)
+        assertEquals(ProfileResult.Deleted, api.delete(me))
+        assertTrue(api.open(me) is ProfileResult.Refused)
+    }
+
+    @Test fun profileRequestsGiveOfflineWhenTheServerCannotBeReached() = runBlocking {
+        assertEquals(ProfileResult.Offline, ProfileApi("ws://127.0.0.1:1/ws").create("x"))
+    }
 }
