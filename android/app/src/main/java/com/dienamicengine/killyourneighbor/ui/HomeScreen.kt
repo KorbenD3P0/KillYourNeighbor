@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -22,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,11 +37,23 @@ private val TURN_LIMITS = listOf(0 to "No limit", 12 to "12 h", 24 to "24 h", 72
 fun HomeScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifier) {
     var joinCode by rememberSaveable(ui.prefillCode) { mutableStateOf(ui.prefillCode) }
     var joinName by rememberSaveable(ui.savedName) { mutableStateOf(ui.savedName) }
+    var pasted by rememberSaveable { mutableStateOf("") }
+    val clipboard = LocalClipboardManager.current
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("MULTIPLAYER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         Text("Kill Your Neighbor", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold)
         Text("Shed your cards before your neighbors shed theirs. One person hosts, everyone else joins with the game code. " +
             "Each player only ever sees their own hand.", style = MaterialTheme.typography.bodyLarge)
+
+        Panel("Keep playing a game from the website") {
+            Text("On the game page, open \u201cContinue on another device or in the app\u201d and copy your personal link. " +
+                "Paste it here to sit back down in your seat, with your cards and score.", style = MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(pasted, { pasted = it }, label = { Text("Personal link") }, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton({ clipboard.getText()?.text?.let { pasted = it } }, Modifier.weight(1f)) { Text("Paste") }
+                Button({ vm.openPastedLink(pasted) }, Modifier.weight(1f), enabled = pasted.isNotBlank() && !ui.busy) { Text("Continue") }
+            }
+        }
 
         Panel("Join a game") {
             OutlinedTextField(joinCode, { joinCode = it.uppercase().take(24) }, label = { Text("Game code") }, singleLine = true,
