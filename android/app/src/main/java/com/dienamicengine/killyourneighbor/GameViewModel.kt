@@ -16,9 +16,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-enum class Screen { LOADING, HOME, CLAIM, LOBBY, GAME }
+/** TITLE: start here, with the list of games in progress. HOME: the join/host forms. */
+enum class Screen { LOADING, TITLE, HOME, CLAIM, LOBBY, GAME }
 
 data class Session(val code: String, val token: String)
+
+/** One row of "My games": what we saved, plus what the server last said about it (null until it answers). */
+data class GameRow(val saved: SavedGame, val summary: GameSummary?)
 
 /** What a seat is being offered in an invitation link. */
 data class Invite(val code: String, val key: String)
@@ -39,6 +43,9 @@ data class UiState(
     val invite: Invite? = null,
     val prefillCode: String = "",
     val busy: Boolean = false,
+    val games: List<GameRow> = emptyList(),
+    val gamesLoading: Boolean = false,
+    val gamesOffline: Boolean = false,
 )
 
 /** A one-time message for a snackbar; [id] changes so the same text can show twice. */
@@ -49,7 +56,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(UiState(popupsOn = prefs.getString("popups", "on") != "off", savedName = prefs.getString("name", "") ?: ""))
     val ui: StateFlow<UiState> = _ui
 
-    private var session: Session? = loadSession()
+    private val saved = SavedGames(object : KeyValue {
+        override fun get(key: String) = prefs.getString(key, null)
+        override fun put(key: String, value: String?) { prefs.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply() }
+    })
+    private val lookup = GamesLookup()
+    private var lookupJob: Job? = null
+
+    /** The game this screen is in right now, if any. */
+    private var session: Session? = null
     private var rejoining = false
     private var quietNext = true
     private var lastTurnMine = false
@@ -65,29 +80,66 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch { conn.messages.collect { handle(it) } }
         viewModelScope.launch { conn.reconnecting.collect { r -> _ui.update { it.copy(reconnecting = r) } } }
-        val s = session
-        if (s != null) {
-            rejoining = true
-            quietNext = true
-            conn.connect(rejoinMessage(s))
-        } else {
-            _ui.update { it.copy(screen = Screen.HOME) }
-        }
+        showTitle()
     }
 
     // ------------------------------------------------------------------ storage
 
-    private fun loadSession(): Session? {
-        val c = prefs.getString("code", null)
-        val t = prefs.getString("token", null)
-        return if (c != null && t != null) Session(c, t) else null
+    // ------------------------------------------------------------------ the title screen and My games
+
+    private fun rows(summaries: Map<String, GameSummary> = emptyMap()) =
+        saved.all().map { GameRow(it, summaries[it.code]) }
+
+    fun showTitle() {
+        _ui.update { it.copy(screen = Screen.TITLE, games = rows(it.games.mapNotNull { r -> r.summary?.let { s -> r.saved.code to s } }.toMap()), invite = null) }
+        refreshGames()
     }
 
-    private fun saveSession(s: Session?) {
-        session = s
-        prefs.edit().apply {
-            if (s == null) { remove("code"); remove("token") } else { putString("code", s.code); putString("token", s.token) }
-        }.apply()
+    /** Ask the server how every saved game is going. Games the server says are over are dropped from the list. */
+    fun refreshGames() {
+        if (lookupJob?.isActive == true) return
+        val list = saved.all()
+        if (list.isEmpty()) { _ui.update { it.copy(games = emptyList(), gamesLoading = false, gamesOffline = false) }; return }
+        _ui.update { it.copy(gamesLoading = true) }
+        lookupJob = viewModelScope.launch {
+            val out = lookup.summaries(list)
+            if (out == null) {
+                _ui.update { it.copy(gamesLoading = false, gamesOffline = true) }
+                return@launch
+            }
+            val gone = out.filter { it.gone }.map { it.code }
+            gone.forEach { saved.remove(it) }
+            val live = out.filter { !it.gone }.associateBy { it.code }
+            _ui.update { it.copy(games = rows(live), gamesLoading = false, gamesOffline = false) }
+            if (gone.isNotEmpty()) notice(if (gone.size == 1) "A finished game was removed from your list." else "${gone.size} finished games were removed from your list.")
+        }
+    }
+
+    /** Open a game from the list: rejoin the seat we hold in it. */
+    fun resume(code: String) {
+        val g = saved.find(code) ?: return
+        saved.touch(code)
+        session = Session(g.code, g.token)
+        _ui.update { it.copy(screen = Screen.LOADING) }
+        begin(rejoinMessage(Session(g.code, g.token)))
+    }
+
+    /** Leave the table but keep the seat: back to the list while the game carries on without us. */
+    fun toTitle() {
+        conn.close()
+        session = null
+        rejoining = false
+        popupQueue.clear(); popupJob?.cancel(); popupJob = null
+        _ui.update { it.copy(lobby = null, game = null, chat = emptyList(), log = emptyList(), hidden = emptySet(), unread = 0, reconnecting = false, popup = null, busy = false) }
+        showTitle()
+    }
+
+    fun showHome() = _ui.update { it.copy(screen = Screen.HOME) }
+
+    /** Forget a game in the list for good (the seat stays taken until the host removes it). */
+    fun forget(code: String) {
+        saved.remove(code)
+        _ui.update { it.copy(games = it.games.filter { r -> r.saved.code != code }) }
     }
 
     private fun rejoinMessage(s: Session) = JSONObject().put("t", "rejoin").put("code", s.code).put("token", s.token)
@@ -104,22 +156,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val c = (code ?: "").filter { !it.isWhitespace() }.uppercase()
         val k = (key ?: "").trim()
         if (c.isEmpty()) return
-        val here = session
         val token = (back ?: "").trim()
-        if (token.isNotEmpty() && here == null) {          // a personal link from another device: come back to that seat
-            saveSession(Session(c, token))
-            rejoining = true
-            begin(rejoinMessage(Session(c, token)))
-            _ui.update { it.copy(screen = Screen.LOADING) }
+        val inGame = _ui.value.screen == Screen.LOBBY || _ui.value.screen == Screen.GAME
+        if (token.isNotEmpty() && saved.find(c) == null) {      // a personal link from another device: come back to that seat
+            saved.save(c, token, _ui.value.savedName)
+            if (!inGame) resume(c) else notice("Added that game to your list.", good = true)
             return
         }
         when {
-            k.isNotEmpty() && !(here != null && here.code == c) -> {
-                if (_ui.value.screen == Screen.HOME || _ui.value.screen == Screen.CLAIM || _ui.value.screen == Screen.LOADING) {
-                    _ui.update { it.copy(screen = Screen.CLAIM, invite = Invite(c, k)) }
-                }
-            }
-            else -> _ui.update { if (it.screen == Screen.HOME) it.copy(prefillCode = c) else it }
+            inGame -> Unit                                      // never pull someone out of the game they are playing
+            saved.find(c) != null -> resume(c)                  // a link to a game we already sit in: just go back to it
+            k.isNotEmpty() -> _ui.update { it.copy(screen = Screen.CLAIM, invite = Invite(c, k)) }
+            else -> _ui.update { it.copy(screen = Screen.HOME, prefillCode = c) }
         }
     }
 
@@ -143,7 +191,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         begin(JSONObject().put("t", "claim").put("code", inv.code).put("key", inv.key).put("name", name))
     }
 
-    fun cancelClaim() = _ui.update { it.copy(screen = Screen.HOME, invite = null) }
+    fun cancelClaim() = showTitle()
 
     data class HostOptions(
         val name: String, val cpus: Int, val startEffects: Boolean, val losingScore: Int, val decks: Int,
@@ -192,7 +240,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun leave() {
         conn.send(JSONObject().put("t", "leave"))
         // the server answers "left"; if the line is already dead, leave anyway
-        viewModelScope.launch { delay(1500); if (_ui.value.screen == Screen.LOBBY || _ui.value.screen == Screen.GAME) endSession(null) }
+        val code = session?.code
+        viewModelScope.launch { delay(1500); if (_ui.value.screen == Screen.LOBBY || _ui.value.screen == Screen.GAME) endSession(null, code) }
     }
 
     fun setPopups(on: Boolean) {
@@ -222,15 +271,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ messages from the server
 
-    private fun endSession(msg: String?) {
+    /** The game is over for us (left, removed, closed, no longer there): forget it and go back to the list. */
+    private fun endSession(msg: String?, code: String? = session?.code, keepSeat: Boolean = false) {
         conn.close()
-        saveSession(null)
+        if (code != null && !keepSeat) saved.remove(code)
+        session = null
         rejoining = false
         popupQueue.clear(); popupJob?.cancel(); popupJob = null
         _ui.update {
-            it.copy(screen = Screen.HOME, lobby = null, game = null, chat = emptyList(), log = emptyList(), hidden = emptySet(), unread = 0,
+            it.copy(lobby = null, game = null, chat = emptyList(), log = emptyList(), hidden = emptySet(), unread = 0,
                 reconnecting = false, popup = null, invite = null, busy = false)
         }
+        showTitle()
         if (msg != null) notice(msg)
     }
 
@@ -238,7 +290,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         when (m) {
             is ServerMessage.Hello -> {
                 rejoining = false
-                saveSession(Session(m.code, m.token))
+                session = Session(m.code, m.token)
+                saved.save(m.code, m.token, m.name)
                 _ui.update { it.copy(busy = false, invite = null) }
             }
             is ServerMessage.Lobby -> {
@@ -266,10 +319,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             }
             is ServerMessage.ChatLog -> _ui.update { it.copy(chat = m.messages) }
             is ServerMessage.Error -> {
-                if (rejoining) endSession("That game is no longer available.")
+                if (rejoining) {
+                    // a rate-limit answer says nothing about the game, so keep the seat; anything else means it is gone
+                    val limited = m.msg.startsWith("Too many")
+                    endSession(if (limited) m.msg else "That game is no longer available.", keepSeat = limited)
+                }
                 else { _ui.update { it.copy(busy = false) }; notice(m.msg) }
             }
-            is ServerMessage.Replaced -> endSession("This game was opened on another device, so this one was disconnected.")
+            is ServerMessage.Replaced -> endSession("This game was opened on another device, so this one was disconnected.", keepSeat = true)
             is ServerMessage.Kicked -> endSession(m.msg)
             is ServerMessage.Closed -> endSession(m.msg)
             ServerMessage.Left -> endSession(null)

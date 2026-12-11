@@ -29,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dienamicengine.killyourneighbor.ui.ChatSheet
 import com.dienamicengine.killyourneighbor.ui.ClaimScreen
@@ -37,6 +39,7 @@ import com.dienamicengine.killyourneighbor.ui.HomeScreen
 import com.dienamicengine.killyourneighbor.ui.KynTheme
 import com.dienamicengine.killyourneighbor.ui.LobbyScreen
 import com.dienamicengine.killyourneighbor.ui.PopupOverlay
+import com.dienamicengine.killyourneighbor.ui.TitleScreen
 
 class MainActivity : ComponentActivity() {
     private val vm: GameViewModel by viewModels()
@@ -68,7 +71,12 @@ private fun App(vm: GameViewModel) {
 
     LaunchedEffect(ui.notice?.id) { ui.notice?.let { snack.showSnackbar(it.text); vm.clearNotice() } }
     if (ui.screen != Screen.LOBBY && ui.screen != Screen.GAME) chatOpen = false
+    // back always goes one step toward the title screen; from a game it keeps the seat and leaves the game running
     BackHandler(enabled = ui.screen == Screen.CLAIM) { vm.cancelClaim() }
+    BackHandler(enabled = ui.screen == Screen.HOME) { vm.showTitle() }
+    BackHandler(enabled = (ui.screen == Screen.LOBBY || ui.screen == Screen.GAME) && !chatOpen) { vm.toTitle() }
+    // coming back to the app: the list may have changed while we were away
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (ui.screen == Screen.TITLE) vm.refreshGames() }
 
     Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).statusBarsPadding()) {
@@ -81,6 +89,7 @@ private fun App(vm: GameViewModel) {
                 val m = Modifier.weight(1f)
                 when (ui.screen) {
                     Screen.LOADING -> Box(m.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    Screen.TITLE -> TitleScreen(ui, vm, m)
                     Screen.HOME -> HomeScreen(ui, vm, m)
                     Screen.CLAIM -> ClaimScreen(ui, vm, m)
                     Screen.LOBBY -> LobbyScreen(ui, vm, { chatOpen = true }, m)
