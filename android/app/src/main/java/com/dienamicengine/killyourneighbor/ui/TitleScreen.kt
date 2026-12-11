@@ -52,6 +52,7 @@ fun TitleScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifier) {
         OutlinedButton(vm::showProfile, Modifier.fillMaxWidth()) {
             Text(if (ui.profile != null) "Profile: ${ui.profile.name}" else "Profile and game history")
         }
+        OutlinedButton(vm::showTransfer, Modifier.fillMaxWidth()) { Text("Move from another device") }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Your games", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
