@@ -107,3 +107,25 @@ guest-only matches are never stored. The bound profile is saved with take-your-t
 
 Storage: `profiles.db` (SQLite) inside `KYN_DATA_DIR`, created `0600`. If the data folder is unusable, profiles are switched off (live
 games are unaffected). Limits: 10 profiles per address per hour, and 10 wrong secrets per address per minute.
+
+## Circles and leaderboards
+A circle is a small group of profiles (friends, family, a house) with a shared leaderboard. Every circle message carries the person's
+`id` and `secret`, so only members can see a circle. Replies are `circle {id, name, code, owner, board}` for one circle and
+`circles {circles:[{id, name, code, owner, members}]}` for a list.
+
+| message | does | reply |
+|---|---|---|
+| `circle_new {name}` | make a circle; you are its owner | `circle` |
+| `circle_join {code}` | join with the circle's six character code (case and spaces ignored) | `circle` |
+| `circle_list` | the circles you are in | `circles` |
+| `circle_get {circle}` | one circle and its board | `circle` |
+| `circle_leave {circle}` | leave | `circles` |
+| `circle_remove {circle, member}` | owner removes someone (`member` is their profile id) | `circle` |
+| `circle_rename {circle, name}` | owner renames | `circle` |
+
+`board` has one row per member: `{id, name, you, owner, rank, games, won, lost, roundsWon, bestWinningScore}`. Only matches where **two or
+more members sat at the same table** count, so it measures how people do against each other, not how much anyone plays alone against CPUs.
+Ranking is most wins, then fewer games; equal records share a rank. Members see each other's display names and these numbers, nothing else.
+
+Limits: 30 people per circle, 10 circles per profile, 10 wrong codes per address per minute. If the owner leaves, the longest-standing member
+takes over; the last person out deletes the circle. Deleting a profile removes it from its circles.
