@@ -129,3 +129,14 @@ Ranking is most wins, then fewer games; equal records share a rank. Members see 
 
 Limits: 30 people per circle, 10 circles per profile, 10 wrong codes per address per minute. If the owner leaves, the longest-standing member
 takes over; the last person out deletes the circle. Deleting a profile removes it from its circles.
+
+## Moving to another device (transfer codes)
+`handoff_new {id?, secret?, games?:[{code, token}]}` bundles a profile and/or current seats under a one-time code and replies
+`handoff {code, expires, profile, games}`. The profile secret is checked; seats are only included if the token really holds that seat in
+a running game (made-up ones are dropped; with nothing valid to move it is an error). On the new device, `handoff_claim {code}` replies
+`handoff_data {profile:{id, secret, name}|null, games:[{code, token, name}]}` and the code is forgotten.
+
+A code is 8 characters (case, spaces and dashes ignored), works once and expires after 10 minutes. The contents are logins, so they are
+held in memory only (a restart discards every code) and never written to disk. Limits: 10 codes per address per 10 minutes, 10 wrong
+codes per address per minute, 500 outstanding. The same seat token then works on both devices; whichever connected last holds the seat
+and the other is told the game was opened somewhere else.
