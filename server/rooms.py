@@ -135,6 +135,7 @@ class Player:
         self.gone_at = None
         self.chat_times = collections.deque()
         self.muted = False          # the host silenced this player's chat
+        self.profile = None         # id of the profile this person proved they own (see profiles.py), or None for a guest
 
     @property
     def connected(self):
@@ -142,8 +143,9 @@ class Player:
 
 
 class Room:
-    def __init__(self, code, cfg, rng=None, on_empty=None, mode="live", store=None):
+    def __init__(self, code, cfg, rng=None, on_empty=None, mode="live", store=None, on_result=None):
         self.code = code
+        self.on_result = on_result  # called once with a record of the match when it ends (profile history)
         self.mode = mode            # "live" (everyone online together) | "slow" (take your time)
         self.store = store
         self.turnLimit = 0          # slow mode: hours before a CPU plays an overdue turn (0 = wait forever)
@@ -537,6 +539,14 @@ class Room:
         else:
             await self._send_presence()
 
+    async def bind_profile(self, player, profile_id):
+        """Attach a verified profile to this person's seat (the server has already checked the secret)."""
+        async with self.lock:
+            if any(p is not player and p.profile == profile_id for p in self.players):
+                raise RoomError("That profile is already at this table.")
+            player.profile = profile_id
+            self._touch()
+
     async def mute(self, player, seat, on):
         """Host: silence (or unsilence) one player's chat for the whole table."""
         async with self.lock:
@@ -779,8 +789,28 @@ class Room:
             low = min(self.totals)
             self.matchWinners = [s for s, t in enumerate(self.totals) if t == low]
             self.stage = "match_over"
+            self._report_result()
         else:
             self.stage = "round_over"
+
+    def result_record(self):
+        """The finished match as plain data for the history store. Seats held by a person with a profile carry its id."""
+        return {
+            "code": self.code, "ended": time.time(), "mode": self.mode, "rounds": self.roundNo,
+            "losingScore": self.losingScore, "decks": self.decks,
+            "seats": [{"seat": s, "name": self.names[s],
+                       "profile": getattr(self.humanAt.get(s), "profile", None) if not self.isCpu[s] else None,
+                       "cpu": bool(self.isCpu[s]), "total": self.totals[s], "wins": self.wins[s],
+                       "won": s in self.matchWinners} for s in range(len(self.names))],
+        }
+
+    def _report_result(self):
+        if self.on_result is None:
+            return
+        try:
+            self.on_result(self.result_record())
+        except Exception as e:      # recording history must never break the game itself
+            print(f"kyn: could not record the result of game {self.code}: {e}", file=sys.stderr)
 
     async def _drive(self):
         """Plays CPU seats, and human seats whose player has been gone past the grace period."""
@@ -930,7 +960,8 @@ class Room:
             "names": self.names, "isCpu": self.isCpu, "totals": self.totals, "wins": self.wins,
             "roundNo": self.roundNo, "roundPoints": self.roundPoints,
             "losers": self.losers, "matchWinners": self.matchWinners,
-            "players": [{"name": p.name, "token": p.token, "host": p.host, "seat": p.seat, "muted": p.muted}
+            "players": [{"name": p.name, "token": p.token, "host": p.host, "seat": p.seat, "muted": p.muted,
+                         "profile": p.profile}
                         for p in self.players],
             "chatOff": self.chatOff,
             "invites": {str(k): v for k, v in self.invites.items()},
@@ -942,11 +973,11 @@ class Room:
         }
 
     @classmethod
-    def from_dict(cls, data, cfg, store=None, on_empty=None):
+    def from_dict(cls, data, cfg, store=None, on_empty=None, on_result=None):
         """Rebuild a saved slow game. Raises ValueError/KeyError/TypeError if the data is damaged."""
         if data.get("version") != 1 or data["mode"] != "slow" or data["game"] is None:
             raise ValueError("unsupported saved game")
-        room = cls(data["code"], cfg, on_empty=on_empty, mode="slow", store=store)
+        room = cls(data["code"], cfg, on_empty=on_empty, mode="slow", store=store, on_result=on_result)
         room.stage = data["stage"]
         if room.stage not in ("round", "round_over", "match_over"):
             raise ValueError("bad stage")
@@ -965,6 +996,7 @@ class Room:
             p = Player(clean_name(entry["name"]))
             p.token, p.host, p.seat = entry["token"], bool(entry["host"]), entry["seat"]
             p.muted = bool(entry.get("muted", False))
+            p.profile = entry.get("profile") if isinstance(entry.get("profile"), str) else None
             if not isinstance(p.token, str) or not isinstance(p.seat, int) or not 0 <= p.seat < n:
                 raise ValueError("bad player")
             room.players.append(p)
