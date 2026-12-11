@@ -10,6 +10,7 @@ so no app believes it will be notified. The key is read from the file named by K
 import asyncio
 import base64
 import json
+import os
 import sys
 import time
 
@@ -108,12 +109,19 @@ class NoSender:
         return FAILED
 
 
-def sender_from_env(env):
+KEY_FILE_NAME = "fcm-service-account.key"     # looked for in the data folder when no path is configured; not .json, so saved-game loading ignores it
+
+
+def sender_from_env(env, data_dir=None):
+    """The FCM sender if a service account key is configured (KYN_FCM_SERVICE_ACCOUNT, else KEY_FILE_NAME in the data folder), else a no-op."""
     path = env.get("KYN_FCM_SERVICE_ACCOUNT")
+    if not path and data_dir:
+        candidate = os.path.join(data_dir, KEY_FILE_NAME)
+        path = candidate if os.path.isfile(candidate) else None
     if not path:
         return NoSender()
     try:
         return FcmSender.from_file(path)
     except Exception as e:
-        print(f"kyn: push notifications are off, cannot use the service account file: {e}", file=sys.stderr)
+        print(f"kyn: push notifications are off, cannot use the service account file: {type(e).__name__}", file=sys.stderr)
         return NoSender()

@@ -70,6 +70,24 @@ class Pieces(unittest.TestCase):
             self.assertFalse(push.sender_from_env({"KYN_FCM_SERVICE_ACCOUNT": bad}).enabled)
 
 
+    def test_the_key_is_found_in_the_data_folder_without_any_setting(self):
+        import tempfile
+        _, account = make_account()
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(push.sender_from_env({}, d).enabled)                       # nothing there yet
+            json.dump(account, open(os.path.join(d, push.KEY_FILE_NAME), "w"))
+            self.assertTrue(push.sender_from_env({}, d).enabled)
+            self.assertFalse(push.sender_from_env({"KYN_FCM_SERVICE_ACCOUNT": "/nonexistent.json"}, d).enabled)   # an explicit path wins, even a bad one
+
+    def test_the_key_file_is_not_mistaken_for_a_saved_game(self):
+        import tempfile
+        from store import Store
+        _, account = make_account()
+        with tempfile.TemporaryDirectory() as d:
+            json.dump(account, open(os.path.join(d, push.KEY_FILE_NAME), "w"))
+            self.assertEqual(Store(d).load_all(), [])
+
+
 class Fake:
     """Stands in for aiohttp's session so FcmSender can be driven without a network."""
     def __init__(self, replies):

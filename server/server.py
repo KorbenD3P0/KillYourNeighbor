@@ -91,7 +91,7 @@ def make_app(cfg=None, allowed_origins=None, dev=False, data_dir=None, pusher=No
     app = web.Application()
     app["cfg"] = cfg
     app["rooms"] = {}
-    app["pusher"] = pusher if pusher is not None else sender_from_env(os.environ)    # phone notifications; off without a service account
+    app["pusher"] = pusher if pusher is not None else sender_from_env(os.environ, data_dir)    # phone notifications; off without a service account
     app["store"], app["store_error"] = None, None
     if data_dir:
         try:

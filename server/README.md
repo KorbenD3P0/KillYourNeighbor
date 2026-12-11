@@ -155,6 +155,6 @@ When the turn passes to a registered person who is not connected (and not on aut
 CODE", with data `{type: "turn", code}`: no hands, names or chat. At most one a minute per person, and at most five phones per seat (the
 oldest is dropped). A token Google reports as dead is forgotten. Tokens are saved with the game and go with it when the game ends.
 
-Sending uses Firebase Cloud Messaging with a Google service account: set `KYN_FCM_SERVICE_ACCOUNT` to the path of its JSON key file (readable
-only by the server's user). Without it `push_status` says `enabled: false` and registrations are refused, so apps never promise a
+Sending uses Firebase Cloud Messaging with a Google service account. Put its JSON key at `fcm-service-account.key` inside `KYN_DATA_DIR`
+(mode `600`; the name deliberately does not end in `.json`, so saved-game loading ignores it), or set `KYN_FCM_SERVICE_ACCOUNT` to a path. Without it `push_status` says `enabled: false` and registrations are refused, so apps never promise a
 notification the server can't send. Needs the `cryptography` package.
