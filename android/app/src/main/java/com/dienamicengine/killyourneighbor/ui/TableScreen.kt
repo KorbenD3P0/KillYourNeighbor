@@ -85,15 +85,16 @@ fun TableGameScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifie
     KeepAwake()
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = maxWidth >= 720.dp
+        val k = if (maxHeight < 520.dp) 0.62f else 1f      // a short landscape phone: shrink the cards so the table centre fits without scrolling
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Code ${s.code}  ·  Round ${s.round}  ·  Lose at ${s.losingScore}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { TableSeats(s, 1) }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) { TableCenterBig(s); TableResults(s) }
+                    Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { TableSeats(s, if (k < 1f) 2 else 1) }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) { TableCenterBig(s, k); TableResults(s) }
                 }
             } else {
-                TableCenterBig(s)
+                TableCenterBig(s, 1f)
                 TableResults(s)
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { TableSeats(s, 2) }
             }
@@ -136,7 +137,7 @@ private fun TableSeats(s: GameState, perRow: Int) {
 }
 
 @Composable
-private fun TableCenterBig(s: GameState) {
+private fun TableCenterBig(s: GameState, k: Float) {
     val v = s.view
     val status = when {
         !s.playing -> if (s.stage == "match_over") "Match over!" else "Round over!"
@@ -146,24 +147,22 @@ private fun TableCenterBig(s: GameState) {
         else -> "${s.names[v.turn]}’s turn"
     }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.padding(20.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(status, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Column(Modifier.padding((20 * k).dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy((14 * k).dp)) {
+            Text(status, fontSize = (34 * k).sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             Row(horizontalArrangement = Arrangement.spacedBy(40.dp), verticalAlignment = Alignment.Bottom) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Draw pile", fontSize = 18.sp)
-                    CardBack(110.dp)
+                    CardBack((110 * k).dp)
                     Text("${v.deckCount} left", fontSize = 18.sp)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Top card", fontSize = 18.sp)
-                    PlayingCard(v.top, width = 150.dp)
+                    PlayingCard(v.top, width = (150 * k).dp)
                 }
             }
-            Text(
-                (if (v.currentSuit == "none") "No suit in play" else "Suit in play: ${PlayCard("", v.currentSuit).suitSymbol} ${v.currentSuit}") +
-                    "   ·   " + if (v.direction == 1) "↻ Clockwise" else "↺ Counter-clockwise",
-                fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-            )
+            Text(if (v.currentSuit == "none") "No suit in play" else "Suit in play: ${PlayCard("", v.currentSuit).suitSymbol} ${v.currentSuit}",
+                fontSize = (24 * k).sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(if (v.direction == 1) "↻ Clockwise" else "↺ Counter-clockwise", fontSize = (20 * k).sp, textAlign = TextAlign.Center)
             if (s.playing && v.pendingDraw > 0) {
                 Surface(color = Color(0xFFFFE8B3), contentColor = Color(0xFF3D2A00), shape = RoundedCornerShape(12.dp)) {
                     Text("${s.names[v.turn]} must stack a ${v.penaltyFace} or draw ${v.pendingDraw}.", Modifier.padding(14.dp).fillMaxWidth(), fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
