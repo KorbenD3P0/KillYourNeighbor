@@ -69,6 +69,8 @@ data class UiState(
     val circleView: CircleView = CircleView(),
     val transfer: TransferView = TransferView(),
     val push: PushState = PushState(),
+    /** True while this screen is only watching a table (no seat, no hand): the big-screen view. */
+    val watching: Boolean = false,
 )
 
 /** A one-time message for a snackbar; [id] changes so the same text can show twice. */
@@ -97,6 +99,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The game this screen is in right now, if any. */
     private var session: Session? = null
+    private var watchCode: String? = null      // set while this screen is watching a table rather than sitting at it
+    private var watchPending = false           // asked to watch, no answer yet
     private var rejoining = false
     private var quietNext = true
     private var lastTurnMine = false
@@ -106,7 +110,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var popupJob: Job? = null
 
     private val conn = KynConnection(viewModelScope, reconnectMessage = {
-        session?.let { rejoinMessage(it) }
+        session?.let { rejoinMessage(it) } ?: watchCode?.let { watchMessage(it) }
     })
 
     init {
@@ -416,9 +420,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun toTitle() {
         conn.close()
         session = null
+        watchCode = null; watchPending = false
         rejoining = false
         popupQueue.clear(); popupJob?.cancel(); popupJob = null
-        _ui.update { it.copy(lobby = null, game = null, chat = emptyList(), log = emptyList(), hidden = emptySet(), unread = 0, reconnecting = false, popup = null, busy = false) }
+        _ui.update { it.copy(lobby = null, game = null, chat = emptyList(), log = emptyList(), hidden = emptySet(), unread = 0, reconnecting = false, popup = null, busy = false, watching = false) }
         showTitle()
     }
 
@@ -430,6 +435,23 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         pushBook.markGone(code)
         saved.remove(code)
         _ui.update { it.copy(games = it.games.filter { r -> r.saved.code != code }) }
+    }
+
+    private fun watchMessage(code: String) = JSONObject().put("t", "watch").put("code", code)
+
+    /** Show a game on this screen as a table screen: everyone's scores and the top card, never any hand. Nothing is saved. */
+    fun watch(code: String) {
+        val c = code.filter { !it.isWhitespace() }.uppercase()
+        if (c.isEmpty()) return
+        session = null
+        watchCode = c
+        watchPending = true
+        popupQueue.clear(); popupJob?.cancel(); popupJob = null
+        _ui.update { it.copy(screen = Screen.LOADING, lobby = null, game = null, chat = emptyList(), log = emptyList(), hidden = emptySet(), unread = 0, popup = null) }
+        quietNext = true
+        rejoining = false
+        _ui.update { it.copy(busy = true) }
+        conn.connect(watchMessage(c))
     }
 
     private fun rejoinMessage(s: Session) = JSONObject().put("t", "rejoin").put("code", s.code).put("token", s.token)
@@ -573,11 +595,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         conn.close()
         if (code != null && !keepSeat) saved.remove(code)
         session = null
+        watchCode = null; watchPending = false
         rejoining = false
         popupQueue.clear(); popupJob?.cancel(); popupJob = null
         _ui.update {
             it.copy(lobby = null, game = null, chat = emptyList(), log = emptyList(), hidden = emptySet(), unread = 0,
-                reconnecting = false, popup = null, invite = null, busy = false)
+                reconnecting = false, popup = null, invite = null, busy = false, watching = false)
         }
         showTitle()
         if (msg != null) notice(msg)
@@ -593,6 +616,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.value.profile?.let { p -> send("t" to "bind", "id" to p.id, "secret" to p.secret) }
                 _ui.update { it.copy(busy = false, invite = null) }
             }
+            ServerMessage.Watching -> { watchPending = false; _ui.update { it.copy(watching = true, busy = false) } }
             is ServerMessage.Lobby -> {
                 quietNext = false          // the next state is a round starting, which is news
                 _ui.update { it.copy(screen = Screen.LOBBY, lobby = m.lobby, game = null, log = emptyList(), busy = false) }
@@ -623,6 +647,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     val limited = m.msg.startsWith("Too many")
                     endSession(if (limited) m.msg else "That game is no longer available.", keepSeat = limited)
                 }
+                else if (_ui.value.watching) endSession(m.msg)          // the table we were watching is gone
+                else if (watchPending) {        // no such game, or the table has all the screens it allows: say so and stay out
+                    conn.close(); watchCode = null; watchPending = false
+                    _ui.update { it.copy(busy = false) }
+                    showHome(); notice(m.msg)
+                }
                 else { _ui.update { it.copy(busy = false) }; notice(m.msg) }
             }
             is ServerMessage.Replaced -> endSession("This game was opened on another device, so this one was disconnected.", keepSeat = true)
@@ -646,7 +676,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         popupJob = viewModelScope.launch {
             while (popupQueue.isNotEmpty()) {
                 _ui.update { it.copy(popup = popupQueue.removeFirst()) }
-                delay(if (popupQueue.isEmpty()) 3000 else 1900)
+                delay(if (_ui.value.watching) (if (popupQueue.isEmpty()) 4200 else 2600) else if (popupQueue.isEmpty()) 3000 else 1900)
                 _ui.update { it.copy(popup = null) }
                 delay(250)
             }
