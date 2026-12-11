@@ -131,4 +131,24 @@ class ModelsTest {
         assertNull(m.board[0].bestWinningScore)
         assertEquals(8, m.board[0].id.length)
     }
+
+    @Test fun transferCodeParses() {
+        val m = ServerMessage.parse(fixture("handoff")) as ServerMessage.Handoff
+        assertEquals(8, m.code.length)
+        assertEquals(600, m.expiresSeconds)
+        assertTrue(m.profile)
+        assertEquals(1, m.games)
+    }
+
+    @Test fun transferredLoginsParse() {
+        val m = ServerMessage.parse(fixture("handoff_data")) as ServerMessage.HandoffData
+        assertEquals(SavedProfile("8QQ75LT4", "SECRET-REDACTED-FOR-FIXTURE", "Ann"), m.profile)
+        assertEquals(listOf(HandoffGame("KTFK", "tok-fixture", "Ann")), m.games)
+    }
+
+    @Test fun transferredLoginsWithNoProfileOrGames() {
+        val m = ServerMessage.parse("""{"t":"handoff_data","profile":null,"games":[]}""") as ServerMessage.HandoffData
+        assertNull(m.profile)
+        assertTrue(m.games.isEmpty())
+    }
 }

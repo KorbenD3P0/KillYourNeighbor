@@ -45,6 +45,24 @@ class ProfileApi(
     suspend fun circleRename(p: SavedProfile, circle: Int, name: String) =
         circleAsk(login(JSONObject().put("t", "circle_rename").put("circle", circle).put("name", name), p))
 
+    // ---- moving to another device
+
+    /** A transfer code carrying [profile] (if signed in) and these [games] as (code, token) pairs. */
+    suspend fun handoffNew(profile: SavedProfile?, games: List<Pair<String, String>>): HandoffResult {
+        val o = JSONObject().put("t", "handoff_new").put("games", org.json.JSONArray(games.map { JSONObject().put("code", it.first).put("token", it.second) }))
+        if (profile != null) login(o, profile)
+        return handoffAsk(o)
+    }
+    suspend fun handoffClaim(code: String) = handoffAsk(JSONObject().put("t", "handoff_claim").put("code", code))
+
+    private suspend fun handoffAsk(msg: JSONObject): HandoffResult =
+        when (val m = raw(msg)) {
+            is ServerMessage.Handoff -> HandoffResult.Made(m)
+            is ServerMessage.HandoffData -> HandoffResult.Got(m)
+            is ServerMessage.Error -> HandoffResult.Refused(m.msg)
+            else -> HandoffResult.Offline
+        }
+
     private fun login(o: JSONObject, p: SavedProfile) = withLogin(o, p.id, p.secret)
 
     private suspend fun circleAsk(msg: JSONObject): CircleResult =
@@ -75,7 +93,7 @@ class ProfileApi(
                         val m = try { ServerMessage.parse(text) } catch (e: Exception) { return }
                         when (m) {
                             is ServerMessage.Profile, ServerMessage.ProfileDeleted, is ServerMessage.Circle,
-                            is ServerMessage.Circles, is ServerMessage.Error -> {}
+                            is ServerMessage.Circles, is ServerMessage.Handoff, is ServerMessage.HandoffData, is ServerMessage.Error -> {}
                             else -> return
                         }
                         if (cont.isActive) cont.resume(m)
@@ -95,4 +113,12 @@ sealed interface CircleResult {
     data class Many(val circles: List<CircleSummary>) : CircleResult
     data class Refused(val message: String) : CircleResult
     data object Offline : CircleResult
+}
+
+/** What came back from a transfer request. */
+sealed interface HandoffResult {
+    data class Made(val code: ServerMessage.Handoff) : HandoffResult
+    data class Got(val data: ServerMessage.HandoffData) : HandoffResult
+    data class Refused(val message: String) : HandoffResult
+    data object Offline : HandoffResult
 }

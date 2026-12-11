@@ -1,0 +1,15 @@
+{
+ "t": "handoff_data",
+ "profile": {
+  "id": "8QQ75LT4",
+  "secret": "SECRET-REDACTED-FOR-FIXTURE",
+  "name": "Ann"
+ },
+ "games": [
+  {
+   "code": "KTFK",
+   "token": "tok-fixture",
+   "name": "Ann"
+  }
+ ]
+}

@@ -164,6 +164,8 @@ data class ProfileStats(val games: Int, val won: Int, val lost: Int, val roundsW
     }
 }
 
+data class HandoffGame(val code: String, val token: String, val name: String)
+
 /** One circle in the list of circles a profile is in. */
 data class CircleSummary(val id: Int, val name: String, val code: String, val owner: Boolean, val members: Int) {
     companion object {
@@ -209,6 +211,10 @@ sealed interface ServerMessage {
     data class Games(val games: List<GameSummary>) : ServerMessage
     /** [secret] is present only in the reply to profile_new. */
     data class Profile(val id: String, val name: String, val secret: String?, val stats: ProfileStats, val history: List<HistoryGame>) : ServerMessage
+    /** A transfer code to type on the other device; [profile] and [games] say what it carries. */
+    data class Handoff(val code: String, val expiresSeconds: Int, val profile: Boolean, val games: Int) : ServerMessage
+    /** What a transfer code unlocked. These are logins: keep them private. */
+    data class HandoffData(val profile: SavedProfile?, val games: List<HandoffGame>) : ServerMessage
     data class Circles(val circles: List<CircleSummary>) : ServerMessage
     data class Circle(val id: Int, val name: String, val code: String, val owner: Boolean, val board: List<BoardRow>) : ServerMessage
     data class Bound(val id: String, val name: String) : ServerMessage
@@ -236,6 +242,10 @@ sealed interface ServerMessage {
                     o.getString("id"), o.optString("name"), if (o.has("secret")) o.getString("secret") else null,
                     ProfileStats.from(o.getJSONObject("stats")),
                     o.optJSONArray("history")?.let { a -> List(a.length()) { HistoryGame.from(a.getJSONObject(it)) } } ?: emptyList())
+                "handoff" -> Handoff(o.getString("code"), o.optInt("expires"), o.optBoolean("profile"), o.optInt("games"))
+                "handoff_data" -> HandoffData(
+                    o.optJSONObject("profile")?.let { SavedProfile(it.getString("id"), it.getString("secret"), it.optString("name")) },
+                    o.optJSONArray("games")?.let { a -> List(a.length()) { a.getJSONObject(it).let { g -> HandoffGame(g.getString("code"), g.getString("token"), g.optString("name")) } } } ?: emptyList())
                 "circles" -> Circles(o.optJSONArray("circles")?.let { a -> List(a.length()) { CircleSummary.from(a.getJSONObject(it)) } } ?: emptyList())
                 "circle" -> Circle(o.getInt("id"), o.optString("name"), o.optString("code"), o.optBoolean("owner"),
                     o.optJSONArray("board")?.let { a -> List(a.length()) { BoardRow.from(a.getJSONObject(it)) } } ?: emptyList())

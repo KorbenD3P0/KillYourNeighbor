@@ -126,4 +126,18 @@ class ConnectionIT {
         assertEquals(0, (api.circleLeave(ann, made.id) as CircleResult.Many).circles.size)
         api.delete(ann); api.delete(bo); Unit
     }
+
+    @Test fun transferCodeMovesAProfileAgainstARealServer() = runBlocking {
+        assumeNotNull(url)
+        val api = ProfileApi(url!!)
+        val made = (api.create("Ann") as ProfileResult.Ok).profile
+        val me = SavedProfile(made.id, made.secret!!, made.name)
+        val code = (api.handoffNew(me, emptyList()) as HandoffResult.Made).code
+        assertTrue(code.profile)
+        val got = (api.handoffClaim(code.code.lowercase()) as HandoffResult.Got).data
+        assertEquals(me, got.profile)
+        assertTrue(api.handoffClaim(code.code) is HandoffResult.Refused)            // one use only
+        assertTrue(api.handoffNew(null, emptyList()) is HandoffResult.Refused)       // nothing to carry
+        api.delete(me); Unit
+    }
 }
