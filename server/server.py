@@ -16,6 +16,7 @@ from aiohttp import WSMsgType, web
 from rooms import (MAX_PLAYERS, Config, check_decks, check_losing_score, check_seats, check_turn_limit, Room, RoomError,
                    normalize_code, random_code, validate_custom_code, NOT_OPEN, BAD_INVITE)
 from circles import Circles
+from handoff import Handoffs, TTL as HANDOFF_TTL
 from profiles import Profiles, ProfileError
 from store import Store
 
@@ -120,6 +121,9 @@ def make_app(cfg=None, allowed_origins=None, dev=False, data_dir=None):
     app["new_profile"] = Limiter(10, 3600)   # profiles made per IP per hour
     app["profile_fail"] = Limiter(10, 60)    # wrong profile secrets per IP per minute
     app["circle_fail"] = Limiter(10, 60)     # wrong circle codes per IP per minute
+    app["handoffs"] = Handoffs()             # transfer codes, in memory only
+    app["handoff_new"] = Limiter(10, 600)    # transfer codes issued per IP per 10 minutes
+    app["handoff_fail"] = Limiter(10, 60)    # wrong transfer codes per IP per minute
     app["conns"] = collections.Counter()
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/health", health)
@@ -335,6 +339,45 @@ async def _circle_message(app, client, t, data):
         raise RoomError(str(e))
 
 
+async def _handoff_message(app, client, t, data):
+    """handoff_new: bundle a profile and/or seats under a one-time code. handoff_claim: redeem a code on the new device."""
+    if t == "handoff_claim":
+        if app["handoff_fail"].blocked(client.ip):
+            raise RoomError("Too many tries. Wait a minute and try again.")
+        got = app["handoffs"].claim(data.get("code"))
+        if got is None:
+            app["handoff_fail"].hit(client.ip)
+            raise RoomError("That transfer code is wrong, already used, or has expired. Make a new one on the other device.")
+        await client.send({"t": "handoff_data", **got})
+        return
+    if app["handoff_new"].blocked(client.ip):
+        raise RoomError("You've made a lot of transfer codes. Try again in a few minutes.")
+    payload = {"profile": None, "games": []}
+    if data.get("id") is not None or data.get("secret") is not None:
+        profiles = _own_profile(app, client, data)
+        payload["profile"] = {"id": data["id"], "secret": data["secret"],
+                              "name": profiles.check(data["id"], data["secret"])}
+    entries = data.get("games", [])
+    if not isinstance(entries, list) or len(entries) > MAX_LOOKUPS:
+        raise RoomError("Bad message.")
+    for e in entries:
+        if not isinstance(e, dict) or not isinstance(e.get("code"), str):
+            raise RoomError("Bad message.")
+        code = normalize_code(e["code"])
+        room = app["rooms"].get(code)
+        player = room.player_by_token(e.get("token")) if room is not None else None
+        if player is not None:                          # only seats that are really held and still running travel
+            payload["games"].append({"code": code, "token": e["token"], "name": player.name})
+    if payload["profile"] is None and not payload["games"]:
+        raise RoomError("There is nothing to transfer. Sign in to a profile or join a game first.")
+    code = app["handoffs"].create(payload)
+    if code is None:
+        raise RoomError("Transfers are busy right now. Try again in a few minutes.")
+    app["handoff_new"].hit(client.ip)
+    await client.send({"t": "handoff", "code": code, "expires": HANDOFF_TTL,
+                       "profile": bool(payload["profile"]), "games": len(payload["games"])})
+
+
 def _game_summaries(app, entries):
     """The "My games" list: for each saved {code, token} that still holds a seat, a summary of that game.
     Games that ended, or tokens that no longer match, are reported as gone. Tokens are never echoed back."""
@@ -361,6 +404,9 @@ async def dispatch(app, client, data):
         return
     if t in ("profile_new", "profile_get", "profile_rename", "profile_delete"):
         await _profile_message(app, client, t, data)
+        return
+    if t in ("handoff_new", "handoff_claim"):
+        await _handoff_message(app, client, t, data)
         return
     if t in CIRCLE_MESSAGES:
         await _circle_message(app, client, t, data)
