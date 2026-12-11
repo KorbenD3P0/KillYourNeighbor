@@ -33,6 +33,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dienamicengine.killyourneighbor.ui.ChatSheet
 import com.dienamicengine.killyourneighbor.ui.ClaimScreen
+import com.dienamicengine.killyourneighbor.ui.TableGameScreen
+import com.dienamicengine.killyourneighbor.ui.TableLobbyScreen
 import com.dienamicengine.killyourneighbor.ui.GameScreen
 import com.dienamicengine.killyourneighbor.ui.HomeScreen
 import com.dienamicengine.killyourneighbor.ui.KynTheme
@@ -104,11 +106,11 @@ private fun App(vm: GameViewModel) {
                     Screen.CIRCLES -> CirclesScreen(ui, vm, m)
                     Screen.CIRCLE -> CircleScreen(ui, vm, m)
                     Screen.CLAIM -> ClaimScreen(ui, vm, m)
-                    Screen.LOBBY -> LobbyScreen(ui, vm, { chatOpen = true }, m)
-                    Screen.GAME -> GameScreen(ui, vm, { chatOpen = true }, m)
+                    Screen.LOBBY -> if (ui.watching) TableLobbyScreen(ui, vm, m) else LobbyScreen(ui, vm, { chatOpen = true }, m)
+                    Screen.GAME -> if (ui.watching) TableGameScreen(ui, vm, m) else GameScreen(ui, vm, { chatOpen = true }, m)
                 }
             }
-            if (ui.screen == Screen.GAME) PopupOverlay(ui.popup, vm::dismissPopup)
+            if (ui.screen == Screen.GAME) PopupOverlay(ui.popup, vm::dismissPopup, big = ui.watching)
             if (chatOpen) ChatSheet(ui, vm) { chatOpen = false }
         }
     }

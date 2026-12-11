@@ -43,7 +43,8 @@ private fun colorFor(kind: PopupKind) = when (kind) {
 
 /** The smack-talk overlay: drops in near the top of the screen, taps away, and is read out by screen readers. */
 @Composable
-fun PopupOverlay(popup: Popup?, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+fun PopupOverlay(popup: Popup?, onDismiss: () -> Unit, modifier: Modifier = Modifier, big: Boolean = false) {
+    val k = if (big) 1.7f else 1f      // the table screen is read from across a room
     Box(modifier.fillMaxWidth().padding(top = 72.dp, start = 16.dp, end = 16.dp), contentAlignment = Alignment.TopCenter) {
         AnimatedContent(
             targetState = popup,
@@ -55,15 +56,15 @@ fun PopupOverlay(popup: Popup?, onDismiss: () -> Unit, modifier: Modifier = Modi
             if (p != null) {
                 Surface(
                     color = colorFor(p.kind), contentColor = Color.White, shape = RoundedCornerShape(18.dp), shadowElevation = 12.dp,
-                    modifier = Modifier.widthIn(max = 420.dp).clickable(onClick = onDismiss)
+                    modifier = Modifier.widthIn(max = (420 * k).dp).clickable(onClick = onDismiss)
                         .semantics { liveRegion = LiveRegionMode.Polite },
                 ) {
                     Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(p.icon, fontSize = 40.sp)
-                        Text(p.title, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
-                        Text(p.text, fontSize = 15.sp, textAlign = TextAlign.Center)
-                        Text(p.quip, fontSize = 14.sp, fontStyle = FontStyle.Italic, textAlign = TextAlign.Center,
+                        Text(p.icon, fontSize = (40 * k).sp)
+                        Text(p.title, fontSize = (26 * k).sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                        Text(p.text, fontSize = (15 * k).sp, textAlign = TextAlign.Center)
+                        Text(p.quip, fontSize = (14 * k).sp, fontStyle = FontStyle.Italic, textAlign = TextAlign.Center,
                             modifier = Modifier.padding(top = 4.dp))
                     }
                 }
