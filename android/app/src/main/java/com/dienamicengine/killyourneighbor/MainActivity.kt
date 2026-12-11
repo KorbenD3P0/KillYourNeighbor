@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Push.createChannel(this)
         if (savedInstanceState == null) handleLink(intent)
         setContent { KynTheme { App(vm) } }
     }
@@ -61,6 +62,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleLink(i: Intent?) {
+        // tapping a "your turn" notification: Android hands the message's data to the launcher intent as extras
+        if (i?.getStringExtra("type") == "turn") i.getStringExtra("code")?.let { vm.resume(it) }
         val d = i?.data ?: return
         vm.openLink(d.getQueryParameter("code"), d.getQueryParameter("key"), d.getQueryParameter("back"))
     }
@@ -81,7 +84,7 @@ private fun App(vm: GameViewModel) {
     BackHandler(enabled = ui.screen == Screen.CIRCLE) { vm.backToCircles() }
     BackHandler(enabled = (ui.screen == Screen.LOBBY || ui.screen == Screen.GAME) && !chatOpen) { vm.toTitle() }
     // coming back to the app: the list may have changed while we were away
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (ui.screen == Screen.TITLE) vm.refreshGames() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshPush(); if (ui.screen == Screen.TITLE) vm.refreshGames() }
 
     Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {

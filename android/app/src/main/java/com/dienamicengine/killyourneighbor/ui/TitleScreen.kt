@@ -1,5 +1,10 @@
 package com.dienamicengine.killyourneighbor.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -44,6 +49,10 @@ import com.dienamicengine.killyourneighbor.statusText
 @Composable
 fun TitleScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifier) {
     var forgetting by remember { mutableStateOf<GameRow?>(null) }
+    // Android 13+ asks the person before the app may show notifications; older versions go straight through
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vm.enablePush() else vm.refreshPush()
+    }
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("MULTIPLAYER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         Text("Kill Your Neighbor", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold)
@@ -53,6 +62,22 @@ fun TitleScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifier) {
             Text(if (ui.profile != null) "Profile: ${ui.profile.name}" else "Profile and game history")
         }
         OutlinedButton(vm::showTransfer, Modifier.fillMaxWidth()) { Text("Move from another device") }
+        if (ui.push.available && ui.games.any { it.summary?.slow == true }) {
+            if (!ui.push.on) {
+                Panel("Your turn, on your phone") {
+                    Text("Get a nudge when it becomes your turn in a take-your-time game. It only names the game, never your cards.", style = MaterialTheme.typography.bodyMedium)
+                    Button({
+                        if (ui.push.needsPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else vm.enablePush()
+                    }, Modifier.fillMaxWidth()) { Text("Turn on notifications") }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Turn notifications are on.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(vm::disablePush) { Text("Turn off") }
+                }
+            }
+        }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Your games", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
