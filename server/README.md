@@ -14,9 +14,9 @@ own seat's view (own hand plus public facts).
 Client to server: `create {name, code?, cpus?, startEffects?, losingScore?, decks?, mode?, seats?, turnLimit?}`, `join {code, name}`, `rejoin {code, token}`,
 `claim {code, key, name}` (take an open seat in a take-your-time game), `watch {code}` (table screen: public view only), then `config {cpus?, startEffects?, losingScore?, decks?}`, `start`,
 `act {action}` (`{"type":"play","index":i}` / `{"type":"draw"}` / `{"type":"suit","suit":"Hearts"}`; also, at any time and not turn-bound, `{"type":"knock"}` and `{"type":"callout","target":seat}`),
-`chat {text}`, `renew {seat}`, `mute {seat, on}`, `chatoff {off}`, `next`, `rematch`, `kick {seat}`, `skip`, `reissue {seat}`, `leave`, `ping`. In a live game only the host may config/start/kick/next/rematch; `skip` and `reissue` are host-only take-your-time tools.
+`chat {text}`, `renew {seat}`, `mute {seat, on}`, `chatoff {off}`, `next`, `rematch`, `kick {seat}`, `skip`, `reissue {seat}`, `leave`, `ping`, and `games {games}` (below; works in or out of a room). In a live game only the host may config/start/kick/next/rematch; `skip` and `reissue` are host-only take-your-time tools.
 Server to client: `hello` (carries the private token, sent once), `lobby`, `state`, `chat`, `chatlog`, `watching`, `error`,
-`kicked`, `left`, `replaced`, `closed`, `pong`.
+`kicked`, `left`, `replaced`, `closed`, `games`, `pong`.
 
 ## Rules of the room
 - Humans are never counted up front: they join with the code. The host picks CPUs (0 is fine with 2+ humans), start effects and the losing score (50-1000, default 300) and the number of decks (1-8, default 1; more decks means more 2s and Jokers, so more penalties).
@@ -84,3 +84,10 @@ and `chatoff {off}` turns table chat off for everybody, host included, with a no
 (in the lobby `seat` is the player's list position). State carries `chatOff` and `youMuted` for everyone, and `muted` (a list of
 seats) for the host only. Mutes and the chat switch are saved with take-your-time games. A person who takes over a CPU's seat starts unmuted.
 Hiding someone's messages just for yourself is done in the page, not on the server.
+
+## My games
+`games {games: [{code, token}, ...]}` (at most 20) asks about games a person has already joined, so the app can list them without
+opening a socket per game. The reply is `games {games: [...]}`, in the same order. A game whose code is unknown or whose token no
+longer matches comes back as `{code, gone: true}` (a miss reveals nothing else). Otherwise each entry has `code`, `stage`, `mode`,
+`round`, `names`, `seat`, `host`, `yourTurn`, `turnName`, `turnSecondsLeft`, `total`, `wins`, `losingScore` and `online`: public facts
+and that person's own seat only, never a hand or a token. Misses do not count against the join-guess limit; tokens are too long to guess.
