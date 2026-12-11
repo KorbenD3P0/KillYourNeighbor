@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.dienamicengine.killyourneighbor.Card as PlayCard
 import com.dienamicengine.killyourneighbor.GameState
 import com.dienamicengine.killyourneighbor.GameViewModel
+import com.dienamicengine.killyourneighbor.Reaction
 import com.dienamicengine.killyourneighbor.UiState
 
 /** The "table screen": a game shown for everyone in the room to read at a glance, on a tablet or a phone cast to a TV. It has no hand and no controls. */
@@ -90,13 +91,13 @@ fun TableGameScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifie
             Text("Code ${s.code}  ·  Round ${s.round}  ·  Lose at ${s.losingScore}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { TableSeats(s, if (k < 1f) 2 else 1) }
+                    Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { TableSeats(s, ui.reactions, if (k < 1f) 2 else 1) }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) { TableCenterBig(s, k); TableResults(s) }
                 }
             } else {
                 TableCenterBig(s, 1f)
                 TableResults(s)
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { TableSeats(s, 2) }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { TableSeats(s, ui.reactions, 2) }
             }
             TableTalk(ui)
             StopWatching(vm)
@@ -107,7 +108,7 @@ fun TableGameScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifie
 /** One big card per seat: name, state tags, score line and the face-down cards left. [perRow] seats side by side. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TableSeats(s: GameState, perRow: Int) {
+private fun TableSeats(s: GameState, reactions: List<Reaction>, perRow: Int) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = perRow) {
         s.names.indices.forEach { seat ->
             val turn = s.playing && s.view.turn == seat
@@ -117,7 +118,10 @@ private fun TableSeats(s: GameState, perRow: Int) {
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(s.names[seat], fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(s.names[seat], fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, modifier = Modifier.weight(1f))
+                        reactions.lastOrNull { it.seat == seat }?.let { ReactionBubble(it, 44) }      // big enough to read from across the room
+                    }
                     val tags = buildList {
                         if (s.cpu[seat]) add("CPU")
                         if (seat in s.open) add("not joined yet")

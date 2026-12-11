@@ -47,12 +47,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dienamicengine.killyourneighbor.Card as PlayCard
 import com.dienamicengine.killyourneighbor.GameState
+import com.dienamicengine.killyourneighbor.Emotes
 import com.dienamicengine.killyourneighbor.GameViewModel
+import com.dienamicengine.killyourneighbor.Reaction
 import com.dienamicengine.killyourneighbor.UiState
 
 private val SUIT_ORDER = listOf("Spades", "Hearts", "Clubs", "Diamonds")
@@ -65,8 +69,9 @@ fun GameScreen(ui: UiState, vm: GameViewModel, onOpenChat: () -> Unit, modifier:
     Column(modifier) {
         Header(ui, s, vm, onOpenChat)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Seats(s, vm)
+            Seats(s, vm, ui.reactions)
             TableCenter(s)
+            if (s.seat != null) ReactionBar(s, vm)
             if (s.view.phase == "choose_suit" && s.myTurn) SuitPicker(s, vm)
             if (!s.playing) Results(s, vm)
             InvitePanel(s, vm)
@@ -125,7 +130,7 @@ private fun Header(ui: UiState, s: GameState, vm: GameViewModel, onOpenChat: () 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Seats(s: GameState, vm: GameViewModel) {
+private fun Seats(s: GameState, vm: GameViewModel, reactions: List<Reaction>) {
     val me = s.seat
     val n = s.names.size
     val order = (0 until n).map { ((me ?: 0) + it) % n }
@@ -138,7 +143,10 @@ private fun Seats(s: GameState, vm: GameViewModel) {
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(s.names[seat] + if (seat == me) " (you)" else "", fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(s.names[seat] + if (seat == me) " (you)" else "", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        reactions.lastOrNull { it.seat == seat }?.let { ReactionBubble(it, 26) }
+                    }
                     val tags = buildList {
                         if (s.cpu[seat]) add("CPU")
                         if (seat in s.open) add("not joined yet")
@@ -380,6 +388,35 @@ private fun ReturnLink(vm: GameViewModel) {
                 "To return from another phone or the website, share your personal link with yourself and keep it private: anyone who has it can play your hand.",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedButton({ vm.returnLink()?.let { shareText(ctx, it, "My personal link") } }) { Text("Copy my personal link") }
+        }
+    }
+}
+
+/** A reaction drawn next to the sender's name. The whole thing is one announcement for a screen reader: "Bo: Nice one". */
+@Composable
+fun ReactionBubble(r: Reaction, size: Int) {
+    androidx.compose.material3.Surface(
+        shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "${r.name}: ${r.emote.label}"; liveRegion = LiveRegionMode.Polite },
+    ) {
+        Text(r.emote.icon, fontSize = size.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+    }
+}
+
+/** One-tap reactions for seated players. Greyed out while chat is off or the host has muted you. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReactionBar(s: GameState, vm: GameViewModel) {
+    val blocked = s.chatOff || s.youMuted
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(if (blocked) "Reactions are off right now." else "React", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Emotes.ALL.forEach { e ->
+                OutlinedButton(
+                    { vm.react(e.id) }, enabled = !blocked, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.semantics { contentDescription = e.label },
+                ) { Text(e.icon, fontSize = 22.sp) }
+            }
         }
     }
 }
