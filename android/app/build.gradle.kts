@@ -25,10 +25,11 @@ android {
     signingConfigs {
         if (keyProps.getProperty("STORE_PASS") != null) {
             create("release") {
-                storeFile = file("$keyDir/keystore.jks")
+                // STORE_FILE may point at any keystore (an absolute path); by default it is keystore.jks next to the properties
+                storeFile = file(keyProps.getProperty("STORE_FILE") ?: "$keyDir/keystore.jks")
                 storePassword = keyProps.getProperty("STORE_PASS")
                 keyAlias = keyProps.getProperty("KEY_ALIAS")
-                keyPassword = keyProps.getProperty("STORE_PASS")
+                keyPassword = keyProps.getProperty("KEY_PASS") ?: keyProps.getProperty("STORE_PASS")
             }
         }
     }
