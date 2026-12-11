@@ -158,8 +158,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (c.isEmpty()) return
         val token = (back ?: "").trim()
         val inGame = _ui.value.screen == Screen.LOBBY || _ui.value.screen == Screen.GAME
-        if (token.isNotEmpty() && saved.find(c) == null) {      // a personal link from another device: come back to that seat
-            saved.save(c, token, _ui.value.savedName)
+        if (token.isNotEmpty()) {      // a personal link from another device: come back to that seat (its token wins over an older one)
+            saved.save(c, token, saved.find(c)?.name ?: _ui.value.savedName)
             if (!inGame) resume(c) else notice("Added that game to your list.", good = true)
             return
         }
@@ -169,6 +169,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             k.isNotEmpty() -> _ui.update { it.copy(screen = Screen.CLAIM, invite = Invite(c, k)) }
             else -> _ui.update { it.copy(screen = Screen.HOME, prefillCode = c) }
         }
+    }
+
+    /** A link pasted into the app, e.g. "my personal link" copied from the website to carry a game over. */
+    fun openPastedLink(text: String) {
+        val link = parseGameLink(text)
+        if (link == null) { notice("That doesn’t look like a game link. Copy the whole link from the game page."); return }
+        openLink(link.code, link.key, link.back)
     }
 
     // ------------------------------------------------------------------ actions
