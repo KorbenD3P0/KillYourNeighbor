@@ -105,4 +105,25 @@ class ConnectionIT {
     @Test fun profileRequestsGiveOfflineWhenTheServerCannotBeReached() = runBlocking {
         assertEquals(ProfileResult.Offline, ProfileApi("ws://127.0.0.1:1/ws").create("x"))
     }
+
+    @Test fun circlesAgainstARealServer() = runBlocking {
+        assumeNotNull(url)
+        val api = ProfileApi(url!!)
+        fun saved(r: ProfileResult) = (r as ProfileResult.Ok).profile.let { SavedProfile(it.id, it.secret!!, it.name) }
+        val ann = saved(api.create("Ann"))
+        val bo = saved(api.create("Bo"))
+
+        val made = (api.circleNew(ann, "House") as CircleResult.One).circle
+        assertTrue(made.owner)
+        val joined = (api.circleJoin(bo, made.code.lowercase()) as CircleResult.One).circle
+        assertEquals(listOf("Ann", "Bo"), joined.board.map { it.name })
+        assertFalse(joined.owner)
+        assertEquals(1, (api.circles(bo) as CircleResult.Many).circles.size)
+        assertEquals("Home", (api.circleRename(ann, made.id, "Home") as CircleResult.One).circle.name)
+        assertTrue(api.circleRename(bo, made.id, "Mine") is CircleResult.Refused)
+        assertEquals(1, (api.circleRemove(ann, made.id, bo.id) as CircleResult.One).circle.board.size)
+        assertTrue(api.circleOpen(bo, made.id) is CircleResult.Refused)
+        assertEquals(0, (api.circleLeave(ann, made.id) as CircleResult.Many).circles.size)
+        api.delete(ann); api.delete(bo); Unit
+    }
 }

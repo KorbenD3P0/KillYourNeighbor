@@ -33,27 +33,66 @@ class ProfileApi(
 
     private fun withLogin(o: JSONObject, id: String, secret: String) = o.put("id", id).put("secret", secret)
 
-    private suspend fun ask(msg: JSONObject, timeoutMs: Long = 8000): ProfileResult =
+    // ---- circles: the same person proves who they are with every request
+
+    suspend fun circles(p: SavedProfile) = circleAsk(login(JSONObject().put("t", "circle_list"), p))
+    suspend fun circleNew(p: SavedProfile, name: String) = circleAsk(login(JSONObject().put("t", "circle_new").put("name", name), p))
+    suspend fun circleJoin(p: SavedProfile, code: String) = circleAsk(login(JSONObject().put("t", "circle_join").put("code", code), p))
+    suspend fun circleOpen(p: SavedProfile, circle: Int) = circleAsk(login(JSONObject().put("t", "circle_get").put("circle", circle), p))
+    suspend fun circleLeave(p: SavedProfile, circle: Int) = circleAsk(login(JSONObject().put("t", "circle_leave").put("circle", circle), p))
+    suspend fun circleRemove(p: SavedProfile, circle: Int, member: String) =
+        circleAsk(login(JSONObject().put("t", "circle_remove").put("circle", circle).put("member", member), p))
+    suspend fun circleRename(p: SavedProfile, circle: Int, name: String) =
+        circleAsk(login(JSONObject().put("t", "circle_rename").put("circle", circle).put("name", name), p))
+
+    private fun login(o: JSONObject, p: SavedProfile) = withLogin(o, p.id, p.secret)
+
+    private suspend fun circleAsk(msg: JSONObject): CircleResult =
+        when (val m = raw(msg)) {
+            is ServerMessage.Circle -> CircleResult.One(m)
+            is ServerMessage.Circles -> CircleResult.Many(m.circles)
+            is ServerMessage.Error -> CircleResult.Refused(m.msg)
+            else -> CircleResult.Offline
+        }
+
+    private suspend fun ask(msg: JSONObject): ProfileResult =
+        when (val m = raw(msg)) {
+            is ServerMessage.Profile -> ProfileResult.Ok(m)
+            ServerMessage.ProfileDeleted -> ProfileResult.Deleted
+            is ServerMessage.Error -> ProfileResult.Refused(m.msg)
+            else -> ProfileResult.Offline
+        }
+
+    /** Send one request and return the server's first reply of a kind that answers it, or null if there was none in time. */
+    private suspend fun raw(msg: JSONObject, timeoutMs: Long = 8000): ServerMessage? =
         withTimeoutOrNull(timeoutMs) {
-            suspendCancellableCoroutine<ProfileResult> { cont ->
+            suspendCancellableCoroutine<ServerMessage?> { cont ->
                 val request = Request.Builder().url(url).header("Origin", origin).build()
                 val socket = client.newWebSocket(request, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send(msg.toString()) }
 
                     override fun onMessage(webSocket: WebSocket, text: String) {
-                        val result = when (val m = try { ServerMessage.parse(text) } catch (e: Exception) { return }) {
-                            is ServerMessage.Profile -> ProfileResult.Ok(m)
-                            ServerMessage.ProfileDeleted -> ProfileResult.Deleted
-                            is ServerMessage.Error -> ProfileResult.Refused(m.msg)
+                        val m = try { ServerMessage.parse(text) } catch (e: Exception) { return }
+                        when (m) {
+                            is ServerMessage.Profile, ServerMessage.ProfileDeleted, is ServerMessage.Circle,
+                            is ServerMessage.Circles, is ServerMessage.Error -> {}
                             else -> return
                         }
-                        if (cont.isActive) cont.resume(result)
+                        if (cont.isActive) cont.resume(m)
                         webSocket.close(1000, null)
                     }
 
-                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { if (cont.isActive) cont.resume(ProfileResult.Offline) }
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { if (cont.isActive) cont.resume(null) }
                 })
                 cont.invokeOnCancellation { socket.cancel() }
             }
-        } ?: ProfileResult.Offline
+        }
+}
+
+/** What came back from a circle request. */
+sealed interface CircleResult {
+    data class One(val circle: ServerMessage.Circle) : CircleResult
+    data class Many(val circles: List<CircleSummary>) : CircleResult
+    data class Refused(val message: String) : CircleResult
+    data object Offline : CircleResult
 }
