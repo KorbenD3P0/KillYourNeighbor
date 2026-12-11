@@ -15,6 +15,7 @@ from aiohttp import WSMsgType, web
 
 from rooms import (MAX_PLAYERS, Config, check_decks, check_losing_score, check_seats, check_turn_limit, Room, RoomError,
                    normalize_code, random_code, validate_custom_code, NOT_OPEN, BAD_INVITE)
+from profiles import Profiles, ProfileError
 from store import Store
 
 DEFAULT_ORIGINS = "https://dienamic-engine.com,https://www.dienamic-engine.com,https://play.dienamic-engine.com"
@@ -94,12 +95,28 @@ def make_app(cfg=None, allowed_origins=None, dev=False, data_dir=None):
         except OSError as e:     # live games must still work if the save folder is unusable
             app["store_error"] = str(e)
             print(f"kyn: take-your-time games are disabled, cannot use {data_dir!r}: {e}", file=sys.stderr)
+    app["profiles"], app["profiles_error"] = None, None
+    try:
+        if app["store"]:
+            db_path = os.path.join(app["store"].path, "profiles.db")
+        elif data_dir:
+            raise OSError("the data folder is unusable")      # never keep profiles only in memory when they were meant to be saved
+        else:
+            db_path = ":memory:"                               # tests
+        app["profiles"] = Profiles(db_path)
+        if db_path != ":memory:":
+            os.chmod(db_path, 0o600)
+    except Exception as e:     # live games must still work if the profile database is unusable
+        app["profiles_error"] = str(e)
+        print(f"kyn: profiles are disabled, cannot open the profile database: {e}", file=sys.stderr)
     app["dev"] = dev
     origins = allowed_origins if allowed_origins is not None else \
         [o.strip() for o in os.environ.get("KYN_ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
     app["origins"] = set(origins)
     app["join_fail"] = Limiter(10, 60)       # wrong-code guesses per IP per minute
     app["create"] = Limiter(8, 600)          # rooms created per IP per 10 minutes
+    app["new_profile"] = Limiter(10, 3600)   # profiles made per IP per hour
+    app["profile_fail"] = Limiter(10, 60)    # wrong profile secrets per IP per minute
     app["conns"] = collections.Counter()
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/health", health)
@@ -129,7 +146,8 @@ async def _load_saved(app):
         return
     for data in store.load_all():
         try:
-            room = Room.from_dict(data, app["cfg"], store=store, on_empty=lambda r: rooms.pop(r.code, None))
+            room = Room.from_dict(data, app["cfg"], store=store, on_empty=lambda r: rooms.pop(r.code, None),
+                                  on_result=_result_recorder(app))
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             print(f"kyn: could not restore saved game {data.get('code')!r}: {e}", file=sys.stderr)
             continue
@@ -143,6 +161,8 @@ async def _start_janitor(app):
 
 async def _stop_janitor(app):
     app["janitor"].cancel()
+    if app["profiles"] is not None:
+        app["profiles"].close()
     for room in list(app["rooms"].values()):
         await room.close("Server restarting.", keep=True)
 
@@ -204,6 +224,68 @@ def _find_room(app, client, raw_code):
 MAX_LOOKUPS = 20
 
 
+def _result_recorder(app):
+    """What a room calls when a match ends: keep it in the history of any profiles that played."""
+    def record(rec):
+        if app["profiles"] is not None:
+            app["profiles"].record(rec)
+    return record
+
+
+def _profiles(app):
+    if app["profiles"] is None:
+        raise RoomError("Profiles are unavailable right now.")
+    return app["profiles"]
+
+
+def _own_profile(app, client, data):
+    """The profile named by data's id and secret, or an error. Wrong secrets count against a per-IP guess budget."""
+    if app["profile_fail"].blocked(client.ip):
+        raise RoomError("Too many tries. Wait a minute and try again.")
+    profiles = _profiles(app)
+    try:
+        profiles.require(data.get("id"), data.get("secret"))
+    except ProfileError as e:
+        app["profile_fail"].hit(client.ip)
+        raise RoomError(str(e))
+    return profiles
+
+
+def _profile_view(profiles, pid, limit=20, before=None):
+    name = profiles.db.execute("SELECT name FROM profiles WHERE id = ?", (pid,)).fetchone()[0]
+    try:
+        limit = int(limit)
+        before = None if before is None else int(before)
+    except (TypeError, ValueError):
+        raise RoomError("Bad message.")
+    return {"t": "profile", "id": pid, "name": name, "stats": profiles.stats(pid),
+            "history": profiles.history(pid, limit, before)}
+
+
+async def _profile_message(app, client, t, data):
+    """profile_new / profile_get / profile_rename / profile_delete: work in or out of a room."""
+    try:
+        if t == "profile_new":
+            if app["new_profile"].blocked(client.ip):
+                raise RoomError("You've made a lot of profiles. Try again later.")
+            made = _profiles(app).create(data.get("name"))
+            app["new_profile"].hit(client.ip)
+            await client.send({**_profile_view(app["profiles"], made["id"]), "secret": made["secret"]})
+        elif t == "profile_get":
+            profiles = _own_profile(app, client, data)
+            await client.send(_profile_view(profiles, data["id"], data.get("limit", 20), data.get("before")))
+        elif t == "profile_rename":
+            profiles = _own_profile(app, client, data)
+            profiles.rename(data["id"], data["secret"], data.get("name"))
+            await client.send(_profile_view(profiles, data["id"]))
+        else:
+            profiles = _own_profile(app, client, data)
+            profiles.delete(data["id"], data["secret"])
+            await client.send({"t": "profile_deleted"})
+    except ProfileError as e:
+        raise RoomError(str(e))
+
+
 def _game_summaries(app, entries):
     """The "My games" list: for each saved {code, token} that still holds a seat, a summary of that game.
     Games that ended, or tokens that no longer match, are reported as gone. Tokens are never echoed back."""
@@ -227,6 +309,9 @@ async def dispatch(app, client, data):
         return
     if t == "games":
         await client.send({"t": "games", "games": _game_summaries(app, data.get("games"))})
+        return
+    if t in ("profile_new", "profile_get", "profile_rename", "profile_delete"):
+        await _profile_message(app, client, t, data)
         return
 
     if client.room is None:
@@ -290,6 +375,10 @@ async def dispatch(app, client, data):
         await room.set_chat(player, data.get("off", True))
     elif t == "renew":
         await room.renew(player, data.get("seat"))
+    elif t == "bind":
+        profiles = _own_profile(app, client, data)
+        await room.bind_profile(player, data["id"])
+        await client.send({"t": "bound", "id": data["id"], "name": profiles.check(data["id"], data["secret"])})
     elif t == "leave":
         await room.leave(player)
     else:
@@ -333,7 +422,7 @@ async def _create(app, client, data):
         check_turn_limit(turn_limit)
     app["create"].hit(client.ip)
     room = Room(code, app["cfg"], on_empty=lambda r: rooms.pop(r.code, None), mode=mode,
-                store=app["store"] if mode == "slow" else None)
+                store=app["store"] if mode == "slow" else None, on_result=_result_recorder(app))
     rooms[code] = room
     try:
         if mode == "slow":
