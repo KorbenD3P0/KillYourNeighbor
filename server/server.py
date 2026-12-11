@@ -17,6 +17,7 @@ from rooms import (MAX_PLAYERS, Config, check_decks, check_losing_score, check_s
                    normalize_code, random_code, validate_custom_code, NOT_OPEN, BAD_INVITE)
 from circles import Circles
 from handoff import Handoffs, TTL as HANDOFF_TTL
+import webpush
 from push import INVALID, sender_from_env
 from profiles import Profiles, ProfileError
 from store import Store
@@ -85,13 +86,14 @@ def client_ip(request):
     return request.remote or "unknown"
 
 
-def make_app(cfg=None, allowed_origins=None, dev=False, data_dir=None, pusher=None):
+def make_app(cfg=None, allowed_origins=None, dev=False, data_dir=None, pusher=None, webpusher=None):
     """data_dir: where take-your-time games are saved and reloaded. None keeps them in memory only (tests)."""
     cfg = cfg or Config()
     app = web.Application()
     app["cfg"] = cfg
     app["rooms"] = {}
     app["pusher"] = pusher if pusher is not None else sender_from_env(os.environ, data_dir)    # phone notifications; off without a service account
+    app["webpusher"] = webpusher if webpusher is not None else webpush.sender_from_env(os.environ, data_dir)   # browser notifications; key kept in the data folder
     app["store"], app["store_error"] = None, None
     if data_dir:
         try:
@@ -345,29 +347,34 @@ async def _circle_message(app, client, t, data):
 def _turn_notifier(app):
     """What a room calls when it is an away player's turn: one short message to each phone registered for the seat."""
     async def notify(room, player):
-        sender = app["pusher"]
-        if not sender.enabled:
-            return
         for device in list(player.devices):
+            sender = app["webpusher"] if webpush.is_web_device(device) else app["pusher"]      # a browser or a phone app
+            if not sender.enabled:
+                continue
             if await sender.send(device, "Kill Your Neighbor", f"It's your turn in game {room.code}.",
                                  {"type": "turn", "code": room.code}) == INVALID:
-                await room.drop_device(player, device)       # the app was uninstalled or the token rotated
+                await room.drop_device(player, device)       # the app was uninstalled, the token rotated or the browser unsubscribed
     return notify
 
 
 async def _push_message(app, client, t, data):
     """push_status / push_register / push_unregister. A phone proves it holds a seat with the seat's own token."""
     if t == "push_status":
-        await client.send({"t": "push_status", "enabled": bool(app["pusher"].enabled)})
+        on = bool(app["webpusher"].enabled)
+        await client.send({"t": "push_status", "enabled": bool(app["pusher"].enabled), "web": on,
+                           "vapidKey": app["webpusher"].public_key if on else None})
         return
     if app["push_reg"].blocked(client.ip):
         raise RoomError("Slow down a little.")
     app["push_reg"].hit(client.ip)
-    if not app["pusher"].enabled:
-        raise RoomError("Notifications aren't available right now.")
     device = data.get("device")
-    if not isinstance(device, str) or not 20 <= len(device) <= 1024 or any(ch.isspace() for ch in device):
+    is_web = webpush.is_web_device(device)
+    if not (app["webpusher"] if is_web else app["pusher"]).enabled:
+        raise RoomError("Notifications aren't available right now.")
+    if not isinstance(device, str) or not 20 <= len(device) <= (webpush.MAX_DEVICE_CHARS if is_web else 1024) or any(ch.isspace() for ch in device):
         raise RoomError("Bad message.")
+    if is_web and t == "push_register" and webpush.parse_device(device) is None:
+        raise RoomError("That browser can't be notified.")           # not one of the browser makers' push services, or damaged
     if app["join_fail"].blocked(client.ip):
         raise RoomError("Too many tries. Wait a minute and try again.")
     room = app["rooms"].get(normalize_code(data.get("code")))

@@ -169,3 +169,17 @@ notification the server can't send. Needs the `cryptography` package.
 `rooms.py` (`clap`, `wince`, `toast`, `laugh`, `angel`, `fire`, `zzz`, `gg`); the clients draw the picture. The chat rules apply: a table screen
 cannot react, a muted player cannot, and the host turning chat off turns reactions off too. At most 4 per player per 8 seconds. Nothing is
 stored and a reaction does not count as room activity, so it never fills the chat log or keeps an idle room open.
+
+## Browser notifications (Web Push)
+The same "it's your turn" nudge also reaches browsers (Chrome, Edge, Firefox, Safari on a Mac, and Safari on an iPhone once the site is added to
+the Home Screen). A page subscribes with the browser's push service and sends the subscription with `push_register {code, token, device}`, where
+`device` is `"web:" + base64url(JSON {e: endpoint, p: p256dh, a: auth})` (`webpush.make_device`). It is stored with the seat exactly like a phone
+token, so cooldown, away-only delivery and dropping dead devices all behave the same. `push_status` also answers `web` (are browser
+notifications on?) and `vapidKey` (the public key a page passes to `pushManager.subscribe`).
+
+The server posts to an address a client chose, so it only ever contacts the browser makers' push services (`webpush.endpoint_allowed`:
+https, default port, no credentials, and only Google, Mozilla, Apple and Microsoft hosts); anything else is refused at registration and
+never contacted. Messages are encrypted to the browser's key (RFC 8291) and signed with our own VAPID key (RFC 8292), which is made on first
+start as `webpush-vapid.key` in `KYN_DATA_DIR` (mode `0600`, not `.json`, so saved-game loading ignores it). `KYN_WEBPUSH=off` turns it off;
+`KYN_WEBPUSH_SUBJECT` sets the contact URL in our VAPID claim (default `https://dienamic-engine.com/kyn/`).
+
