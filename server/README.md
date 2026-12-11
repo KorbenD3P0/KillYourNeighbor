@@ -14,9 +14,9 @@ own seat's view (own hand plus public facts).
 Client to server: `create {name, code?, cpus?, startEffects?, losingScore?, decks?, mode?, seats?, turnLimit?}`, `join {code, name}`, `rejoin {code, token}`,
 `claim {code, key, name}` (take an open seat in a take-your-time game), `watch {code}` (table screen: public view only), then `config {cpus?, startEffects?, losingScore?, decks?}`, `start`,
 `act {action}` (`{"type":"play","index":i}` / `{"type":"draw"}` / `{"type":"suit","suit":"Hearts"}`; also, at any time and not turn-bound, `{"type":"knock"}` and `{"type":"callout","target":seat}`),
-`chat {text}`, `renew {seat}`, `mute {seat, on}`, `chatoff {off}`, `next`, `rematch`, `kick {seat}`, `skip`, `reissue {seat}`, `leave`, `ping`, and `games {games}` (below; works in or out of a room). In a live game only the host may config/start/kick/next/rematch; `skip` and `reissue` are host-only take-your-time tools.
+`chat {text}`, `renew {seat}`, `mute {seat, on}`, `chatoff {off}`, `next`, `rematch`, `kick {seat}`, `skip`, `reissue {seat}`, `leave`, `ping`, `games {games}`, `profile_new {name}`, `profile_get {id, secret, limit?, before?}`, `profile_rename {id, secret, name}`, `profile_delete {id, secret}` (these five work in or out of a room) and, in a room, `bind {id, secret}` (see Profiles below). In a live game only the host may config/start/kick/next/rematch; `skip` and `reissue` are host-only take-your-time tools.
 Server to client: `hello` (carries the private token, sent once), `lobby`, `state`, `chat`, `chatlog`, `watching`, `error`,
-`kicked`, `left`, `replaced`, `closed`, `games`, `pong`.
+`kicked`, `left`, `replaced`, `closed`, `games`, `profile`, `profile_deleted`, `bound`, `pong`.
 
 ## Rules of the room
 - Humans are never counted up front: they join with the code. The host picks CPUs (0 is fine with 2+ humans), start effects and the losing score (50-1000, default 300) and the number of decks (1-8, default 1; more decks means more 2s and Jokers, so more penalties).
@@ -91,3 +91,19 @@ opening a socket per game. The reply is `games {games: [...]}`, in the same orde
 longer matches comes back as `{code, gone: true}` (a miss reveals nothing else). Otherwise each entry has `code`, `stage`, `mode`,
 `round`, `names`, `seat`, `host`, `yourTurn`, `turnName`, `turnSecondsLeft`, `total`, `wins`, `losingScore` and `online`: public facts
 and that person's own seat only, never a hand or a token. Misses do not count against the join-guess limit; tokens are too long to guess.
+
+## Profiles and game history
+A profile is optional: guests play exactly as before. `profile_new {name}` makes one and replies `profile {id, name, stats, history, secret}`;
+the `secret` is sent only in that one reply and is stored only as a hash, so it cannot be recovered (it is the person's login: it is what
+moves a profile to a new device). `id` is a short public code (8 characters, no 0/O/1/I). Open a profile with `profile_get {id, secret,
+limit?, before?}`: `stats` is `{games, won, lost, roundsWon, bestWinningScore}` and `history` lists finished matches newest first (up to 50 a
+page; pass an earlier entry's `id` as `before` for older ones), each with the code, mode, rounds, the profile's score, win flag and the other
+seats' names, scores and results. `profile_rename` and `profile_delete {id, secret}` change or remove it; deleting removes the profile and
+its name from every recorded game (other players' rows stay, showing "Player").
+
+To have a game counted, a person sends `bind {id, secret}` after joining (it works for create, join, claim and rejoin alike); the reply is
+`bound {id, name}`. A profile can sit at a table only once. When a match ends the server records it if at least one seat has a profile;
+guest-only matches are never stored. The bound profile is saved with take-your-time games, so it survives restarts.
+
+Storage: `profiles.db` (SQLite) inside `KYN_DATA_DIR`, created `0600`. If the data folder is unusable, profiles are switched off (live
+games are unaffected). Limits: 10 profiles per address per hour, and 10 wrong secrets per address per minute.
