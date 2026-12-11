@@ -1,0 +1,172 @@
+package com.dienamicengine.killyourneighbor
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** A playing card as the server sends it: ["7","Hearts"], or ["Joker","none"]. */
+data class Card(val face: String, val suit: String) {
+    val isJoker get() = face == "Joker"
+    val isRed get() = suit == "Hearts" || suit == "Diamonds"
+    val label get() = if (isJoker) "Joker" else "$face of $suit"
+    val suitSymbol get() = when (suit) { "Hearts" -> "♥"; "Diamonds" -> "♦"; "Clubs" -> "♣"; "Spades" -> "♠"; else -> "★" }
+
+    companion object {
+        fun from(a: JSONArray) = Card(a.getString(0), a.optString(1, "none"))
+    }
+}
+
+private fun JSONObject.strOrNull(k: String): String? = if (isNull(k)) null else optString(k)
+private fun JSONObject.intOrNull(k: String): Int? = if (isNull(k) || !has(k)) null else optInt(k)
+private fun JSONArray.ints(): List<Int> = List(length()) { getInt(it) }
+private fun JSONArray.strings(): List<String> = List(length()) { getString(it) }
+private fun JSONArray.bools(): List<Boolean> = List(length()) { getBoolean(it) }
+private fun JSONObject.intList(k: String): List<Int> = optJSONArray(k)?.ints() ?: emptyList()
+
+/** One thing that happened at the table (public facts only: other players' drawn cards are never in here). */
+data class GameEvent(
+    val kind: String, val seat: Int?, val target: Int?, val count: Int, val face: String?,
+    val reason: String?, val ok: Boolean, val bad: Boolean, val free: Boolean,
+) {
+    companion object {
+        fun from(o: JSONObject) = GameEvent(
+            kind = o.getString("kind"), seat = o.intOrNull("seat"), target = o.intOrNull("target"),
+            count = o.optInt("count", 0), face = o.strOrNull("face"), reason = o.strOrNull("reason"),
+            ok = o.optBoolean("ok", false), bad = o.optBoolean("bad", false), free = o.optBoolean("free", false),
+        )
+    }
+}
+
+/** What this seat (or a table screen) is allowed to know about the round. */
+data class GameView(
+    val seat: Int?, val phase: String, val turn: Int, val direction: Int, val top: Card, val currentSuit: String,
+    val pendingDraw: Int, val penaltyFace: String, val handCounts: List<Int>, val deckCount: Int,
+    val winner: Int?, val calledOut: List<Int>, val hand: List<Card>, val legal: Set<Int>, val legalSuits: List<String>,
+) {
+    companion object {
+        fun from(o: JSONObject): GameView {
+            val hand = o.optJSONArray("hand")?.let { a -> List(a.length()) { Card.from(a.getJSONArray(it)) } } ?: emptyList()
+            return GameView(
+                seat = o.intOrNull("seat"), phase = o.getString("phase"), turn = o.getInt("turn"),
+                direction = o.getInt("direction"), top = Card.from(o.getJSONArray("top")),
+                currentSuit = o.optString("currentSuit", "none"), pendingDraw = o.optInt("pendingDraw", 0),
+                penaltyFace = o.optString("penaltyFace", ""), handCounts = o.getJSONArray("handCounts").ints(),
+                deckCount = o.optInt("deckCount", 0), winner = o.intOrNull("winner"),
+                calledOut = o.intList("calledOut"), hand = hand, legal = o.intList("legal").toSet(),
+                legalSuits = o.optJSONArray("legalSuits")?.strings() ?: emptyList(),
+            )
+        }
+    }
+}
+
+/** A full game update ("state"). */
+data class GameState(
+    val stage: String, val code: String, val round: Int, val view: GameView, val names: List<String>,
+    val cpu: List<Boolean>, val connected: List<Boolean>, val totals: List<Int>, val wins: List<Int>,
+    val losingScore: Int, val startEffects: Boolean, val decks: Int, val roundPoints: List<Int>?,
+    val losers: List<Int>, val matchWinners: List<Int>, val mode: String, val turnLimit: Int,
+    val turnSecondsLeft: Int?, val open: List<Int>, val events: List<GameEvent>, val lines: List<String>,
+    val host: Boolean, val chatOff: Boolean, val youMuted: Boolean, val muted: List<Int>,
+    val invites: Map<Int, String>, val shareKey: String?, val takeovers: Map<Int, String>,
+) {
+    val seat get() = view.seat
+    val playing get() = stage == "round"
+    val slow get() = mode == "slow"
+    val myTurn get() = seat != null && playing && view.turn == seat
+
+    companion object {
+        private fun keyed(o: JSONObject?): Map<Int, String> =
+            o?.keys()?.asSequence()?.associate { it.toInt() to o.getString(it) } ?: emptyMap()
+
+        fun from(o: JSONObject): GameState {
+            val events = o.optJSONArray("events")?.let { a -> List(a.length()) { GameEvent.from(a.getJSONObject(it)) } } ?: emptyList()
+            return GameState(
+                stage = o.getString("stage"), code = o.getString("code"), round = o.optInt("round", 1),
+                view = GameView.from(o.getJSONObject("view")), names = o.getJSONArray("names").strings(),
+                cpu = o.getJSONArray("cpu").bools(), connected = o.getJSONArray("connected").bools(),
+                totals = o.getJSONArray("totals").ints(), wins = o.getJSONArray("wins").ints(),
+                losingScore = o.optInt("losingScore", 300), startEffects = o.optBoolean("startEffects", true),
+                decks = o.optInt("decks", 1), roundPoints = o.optJSONArray("roundPoints")?.ints(),
+                losers = o.intList("losers"), matchWinners = o.intList("matchWinners"),
+                mode = o.optString("mode", "live"), turnLimit = o.optInt("turnLimit", 0),
+                turnSecondsLeft = o.intOrNull("turnSecondsLeft"), open = o.intList("open"), events = events,
+                lines = o.optJSONArray("lines")?.strings() ?: emptyList(), host = o.optBoolean("host", false),
+                chatOff = o.optBoolean("chatOff", false), youMuted = o.optBoolean("youMuted", false),
+                muted = o.intList("muted"), invites = keyed(o.optJSONObject("invites")),
+                shareKey = o.strOrNull("shareKey"), takeovers = keyed(o.optJSONObject("takeovers")),
+            )
+        }
+    }
+}
+
+data class LobbyPlayer(val seat: Int, val name: String, val host: Boolean, val connected: Boolean, val muted: Boolean)
+
+data class LobbyState(
+    val code: String, val players: List<LobbyPlayer>, val cpus: Int, val startEffects: Boolean,
+    val losingScore: Int, val decks: Int, val minPlayers: Int, val maxPlayers: Int,
+    val youSeat: Int?, val youHost: Boolean, val chatOff: Boolean, val youMuted: Boolean,
+) {
+    companion object {
+        fun from(o: JSONObject): LobbyState {
+            val ps = o.getJSONArray("players")
+            val you = o.optJSONObject("you")
+            return LobbyState(
+                code = o.getString("code"),
+                players = List(ps.length()) {
+                    val p = ps.getJSONObject(it)
+                    LobbyPlayer(p.getInt("seat"), p.getString("name"), p.optBoolean("host"), p.optBoolean("connected", true), p.optBoolean("muted"))
+                },
+                cpus = o.optInt("cpus"), startEffects = o.optBoolean("startEffects", true),
+                losingScore = o.optInt("losingScore", 300), decks = o.optInt("decks", 1),
+                minPlayers = o.optInt("minPlayers", 2), maxPlayers = o.optInt("maxPlayers", 6),
+                youSeat = you?.intOrNull("seat"), youHost = you?.optBoolean("host") ?: false,
+                chatOff = o.optBoolean("chatOff"), youMuted = o.optBoolean("youMuted"),
+            )
+        }
+    }
+}
+
+data class ChatMessage(val name: String, val seat: Int?, val text: String, val ts: Long, val system: Boolean) {
+    companion object {
+        fun from(o: JSONObject) = ChatMessage(
+            o.optString("name"), o.intOrNull("seat"), o.optString("text"), o.optLong("ts"), o.optBoolean("system"),
+        )
+    }
+}
+
+/** Everything the server can say, parsed. */
+sealed interface ServerMessage {
+    data class Hello(val code: String, val token: String, val seat: Int?, val host: Boolean, val name: String) : ServerMessage
+    data class Lobby(val lobby: LobbyState) : ServerMessage
+    data class State(val state: GameState) : ServerMessage
+    data class Chat(val message: ChatMessage) : ServerMessage
+    data class ChatLog(val messages: List<ChatMessage>) : ServerMessage
+    data class Error(val msg: String) : ServerMessage
+    data class Kicked(val msg: String) : ServerMessage
+    data class Closed(val msg: String) : ServerMessage
+    data object Left : ServerMessage
+    data object Replaced : ServerMessage
+    data object Watching : ServerMessage
+    data object Pong : ServerMessage
+    data object Unknown : ServerMessage
+
+    companion object {
+        fun parse(text: String): ServerMessage {
+            val o = JSONObject(text)
+            return when (o.getString("t")) {
+                "hello" -> Hello(o.getString("code"), o.getString("token"), o.intOrNull("seat"), o.optBoolean("host"), o.optString("name"))
+                "lobby" -> Lobby(LobbyState.from(o))
+                "state" -> State(GameState.from(o))
+                "chat" -> Chat(ChatMessage.from(o))
+                "chatlog" -> ChatLog(o.optJSONArray("messages")?.let { a -> List(a.length()) { ChatMessage.from(a.getJSONObject(it)) } } ?: emptyList())
+                "error" -> Error(o.optString("msg", "Something went wrong."))
+                "kicked" -> Kicked(o.optString("msg", "You were removed from the game."))
+                "closed" -> Closed(o.optString("msg", "The game ended."))
+                "left" -> Left
+                "replaced" -> Replaced
+                "watching" -> Watching
+                "pong" -> Pong
+                else -> Unknown
+            }
+        }
+    }
+}

@@ -1,0 +1,72 @@
+package com.dienamicengine.killyourneighbor
+
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Parses messages captured from a real server (src/test/resources), so a protocol change shows up here. */
+class ModelsTest {
+    private fun fixture(name: String) = javaClass.getResource("/$name.json")!!.readText()
+
+    @Test fun hello() {
+        val m = ServerMessage.parse(fixture("hello")) as ServerMessage.Hello
+        assertEquals(4, m.code.length)
+        assertTrue(m.host)
+        assertEquals("Ann", m.name)
+        assertTrue(m.token.length > 10)
+    }
+
+    @Test fun lobby() {
+        val m = (ServerMessage.parse(fixture("lobby")) as ServerMessage.Lobby).lobby
+        assertEquals(1, m.players.size)
+        assertEquals(0, m.cpus)           // the first lobby message comes before the CPU setting is applied
+        assertTrue(m.youHost)
+        assertEquals(6, m.maxPlayers)
+    }
+
+    @Test fun hostState() {
+        val s = (ServerMessage.parse(fixture("state_host")) as ServerMessage.State).state
+        assertEquals("round", s.stage)
+        assertEquals(4, s.names.size)
+        assertEquals(7, s.view.hand.size)
+        assertEquals(0, s.seat)
+        assertTrue(s.host)
+        assertEquals(setOf(3), s.takeovers.keys)          // the CPU's seat has a takeover link, for the host only
+        assertTrue(s.events.any { it.kind == "start" })
+        assertFalse(s.chatOff)
+    }
+
+    @Test fun guestStateHasNoHostSecrets() {
+        val s = (ServerMessage.parse(fixture("state_guest")) as ServerMessage.State).state
+        assertFalse(s.host)
+        assertTrue(s.takeovers.isEmpty())
+        assertTrue(s.invites.isEmpty())
+        assertEquals(1, s.seat)
+        assertNotEquals(fixture("state_host"), fixture("state_guest"))
+    }
+
+    @Test fun legalMovesOnlyOnYourTurn() {
+        val s = (ServerMessage.parse(fixture("state_guest")) as ServerMessage.State).state
+        if (!s.myTurn) assertTrue(s.view.legal.isEmpty())
+    }
+
+    @Test fun chatAndLog() {
+        val c = (ServerMessage.parse(fixture("chat")) as ServerMessage.Chat).message
+        assertEquals("hi there", c.text)
+        assertEquals("Ann", c.name)
+        val log = (ServerMessage.parse(fixture("chatlog")) as ServerMessage.ChatLog).messages
+        assertEquals(listOf("hi there"), log.map { it.text })
+    }
+
+    @Test fun errorsAndUnknowns() {
+        assertTrue(ServerMessage.parse(fixture("error")) is ServerMessage.Error)
+        assertTrue(ServerMessage.parse("""{"t":"somethingNew"}""") is ServerMessage.Unknown)
+        assertEquals(ServerMessage.Left, ServerMessage.parse("""{"t":"left"}"""))
+    }
+
+    @Test fun cards() {
+        assertEquals("7 of Hearts", Card("7", "Hearts").label)
+        assertTrue(Card("Joker", "none").isJoker)
+        assertTrue(Card("A", "Diamonds").isRed)
+        assertFalse(Card("A", "Spades").isRed)
+    }
+}

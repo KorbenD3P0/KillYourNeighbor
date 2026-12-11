@@ -1,0 +1,1 @@
+{"t":"lobby","code":"VRUJ","players":[{"seat":0,"name":"Ann","host":true,"connected":true,"muted":false}],"chatOff":false,"youMuted":false,"cpus":0,"startEffects":true,"losingScore":300,"losingMin":50,"losingMax":1000,"decks":1,"decksMin":1,"decksMax":8,"minPlayers":2,"maxPlayers":6,"you":{"seat":0,"host":true}}
