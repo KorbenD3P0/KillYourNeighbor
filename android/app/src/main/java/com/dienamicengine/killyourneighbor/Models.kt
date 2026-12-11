@@ -164,6 +164,14 @@ data class ProfileStats(val games: Int, val won: Int, val lost: Int, val roundsW
     }
 }
 
+/** One achievement: [progress] of [goal], and [earned] (seconds since 1970) once [done]. Worked out by the server from finished matches. */
+data class Achievement(val id: String, val name: String, val text: String, val goal: Int, val progress: Int, val done: Boolean, val earned: Double?) {
+    companion object {
+        fun from(o: JSONObject) = Achievement(o.getString("id"), o.optString("name"), o.optString("text"), o.optInt("goal", 1),
+            o.optInt("progress"), o.optBoolean("done"), if (o.isNull("earned")) null else o.optDouble("earned"))
+    }
+}
+
 data class HandoffGame(val code: String, val token: String, val name: String)
 
 /** One circle in the list of circles a profile is in. */
@@ -210,7 +218,8 @@ sealed interface ServerMessage {
     data class ChatLog(val messages: List<ChatMessage>) : ServerMessage
     data class Games(val games: List<GameSummary>) : ServerMessage
     /** [secret] is present only in the reply to profile_new. */
-    data class Profile(val id: String, val name: String, val secret: String?, val stats: ProfileStats, val history: List<HistoryGame>) : ServerMessage
+    data class Profile(val id: String, val name: String, val secret: String?, val stats: ProfileStats, val history: List<HistoryGame>,
+                   val achievements: List<Achievement> = emptyList()) : ServerMessage
     /** Whether the server can send phone notifications at all. */
     data class PushStatus(val enabled: Boolean) : ServerMessage
     data class PushRegistered(val code: String) : ServerMessage
@@ -245,7 +254,8 @@ sealed interface ServerMessage {
                 "profile" -> Profile(
                     o.getString("id"), o.optString("name"), if (o.has("secret")) o.getString("secret") else null,
                     ProfileStats.from(o.getJSONObject("stats")),
-                    o.optJSONArray("history")?.let { a -> List(a.length()) { HistoryGame.from(a.getJSONObject(it)) } } ?: emptyList())
+                    o.optJSONArray("history")?.let { a -> List(a.length()) { HistoryGame.from(a.getJSONObject(it)) } } ?: emptyList(),
+                    o.optJSONArray("achievements")?.let { a -> List(a.length()) { Achievement.from(a.getJSONObject(it)) } } ?: emptyList())
                 "push_status" -> PushStatus(o.optBoolean("enabled"))
                 "push_registered" -> PushRegistered(o.optString("code"))
                 "push_unregistered" -> PushUnregistered(o.optString("code"))

@@ -97,6 +97,24 @@ class ModelsTest {
         assertTrue(m.history.isEmpty())
     }
 
+    @Test fun openedProfileCarriesItsAchievements() {
+        val list = (ServerMessage.parse(fixture("profile_get")) as ServerMessage.Profile).achievements
+        assertEquals(10, list.size)
+        val first = list.first()
+        assertEquals("first_match", first.id)
+        assertTrue(first.done)
+        assertNotNull(first.earned)
+        val win = list.first { it.id == "first_win" }
+        assertFalse(win.done)
+        assertNull(win.earned)
+        assertEquals(0, win.progress)
+    }
+
+    @Test fun aProfileReplyWithoutAchievementsStillParses() {
+        val m = ServerMessage.parse("""{"t":"profile","id":"X","name":"A","stats":{"games":0,"won":0,"lost":0,"roundsWon":0,"bestWinningScore":null},"history":[]}""") as ServerMessage.Profile
+        assertTrue(m.achievements.isEmpty())
+    }
+
     @Test fun openedProfileHasStatsAndHistoryButNoSecret() {
         val m = ServerMessage.parse(fixture("profile_get")) as ServerMessage.Profile
         assertNull(m.secret)
