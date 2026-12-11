@@ -58,6 +58,10 @@ class Config:
     cpu_forget: float = 0.2       # chance a CPU forgets to knock when it reaches 1 card
     callout_window: float = 4.0   # a CPU that forgot to knock waits this long before its next move, so people can call it out
     turn_hour: float = 3600.0     # seconds in one "hour" of a turn limit (tests shrink it)
+    push_cooldown: float = 60.0   # at least this long between "your turn" notifications to the same person
+
+
+MAX_DEVICES = 5     # phones registered per seat
 
 
 def random_code(taken=()):
@@ -136,6 +140,8 @@ class Player:
         self.chat_times = collections.deque()
         self.muted = False          # the host silenced this player's chat
         self.profile = None         # id of the profile this person proved they own (see profiles.py), or None for a guest
+        self.devices = []           # phone notification tokens registered for this seat (see push.py); saved with the game
+        self.last_push = 0.0        # when this person was last sent a notification (monotonic), to avoid piling them up
 
     @property
     def connected(self):
@@ -143,8 +149,10 @@ class Player:
 
 
 class Room:
-    def __init__(self, code, cfg, rng=None, on_empty=None, mode="live", store=None, on_result=None):
+    def __init__(self, code, cfg, rng=None, on_empty=None, mode="live", store=None, on_result=None, notify=None):
         self.code = code
+        self.notify = notify        # async callable(room, player): tell an away player it is their turn (slow games only)
+        self._turn_seen = None      # the seat whose turn we last considered notifying for
         self.on_result = on_result  # called once with a record of the match when it ends (profile history)
         self.mode = mode            # "live" (everyone online together) | "slow" (take your time)
         self.store = store
@@ -939,6 +947,48 @@ class Room:
         for w in list(self.watchers):
             await self._send(w, self.build_state(None, since))
         self._cursor = len(self.game.events)
+        self._notify_turn()
+
+    def _notify_turn(self):
+        """Slow games: when the turn passes to a person who is away and has a phone registered, nudge them (at most once a minute)."""
+        if self.notify is None or self.mode != "slow" or self.game is None:
+            return
+        if self.stage != "round":
+            self._turn_seen = None
+            return
+        turn = self.game.turn
+        if turn == self._turn_seen:
+            return
+        self._turn_seen = turn
+        who = self.humanAt.get(turn)
+        if who is None or who.connected or who.autopilot or not who.devices:
+            return
+        now = time.monotonic()
+        if now - who.last_push < self.cfg.push_cooldown:
+            return
+        who.last_push = now
+        asyncio.get_running_loop().create_task(self._send_turn_push(who))
+
+    async def _send_turn_push(self, who):
+        try:
+            await self.notify(self, who)
+        except Exception as e:      # a notification must never hurt the game
+            print(f"kyn: could not notify a player in game {self.code}: {type(e).__name__}", file=sys.stderr)
+
+    async def add_device(self, player, device):
+        """Register a phone for this seat. Re-registering is harmless; at most MAX_DEVICES are kept (the oldest is dropped)."""
+        async with self.lock:
+            if device in player.devices:
+                player.devices.remove(device)
+            player.devices.append(device)
+            del player.devices[:-MAX_DEVICES]
+            self._persist()
+
+    async def drop_device(self, player, device):
+        async with self.lock:
+            if device in player.devices:
+                player.devices.remove(device)
+                self._persist()
 
     async def _send_presence(self, except_client=None):
         """Someone connected/disconnected/was replaced: refresh everyone's state with no new events."""
@@ -961,7 +1011,7 @@ class Room:
             "roundNo": self.roundNo, "roundPoints": self.roundPoints,
             "losers": self.losers, "matchWinners": self.matchWinners,
             "players": [{"name": p.name, "token": p.token, "host": p.host, "seat": p.seat, "muted": p.muted,
-                         "profile": p.profile}
+                         "profile": p.profile, "devices": p.devices}
                         for p in self.players],
             "chatOff": self.chatOff,
             "invites": {str(k): v for k, v in self.invites.items()},
@@ -973,11 +1023,11 @@ class Room:
         }
 
     @classmethod
-    def from_dict(cls, data, cfg, store=None, on_empty=None, on_result=None):
+    def from_dict(cls, data, cfg, store=None, on_empty=None, on_result=None, notify=None):
         """Rebuild a saved slow game. Raises ValueError/KeyError/TypeError if the data is damaged."""
         if data.get("version") != 1 or data["mode"] != "slow" or data["game"] is None:
             raise ValueError("unsupported saved game")
-        room = cls(data["code"], cfg, on_empty=on_empty, mode="slow", store=store, on_result=on_result)
+        room = cls(data["code"], cfg, on_empty=on_empty, mode="slow", store=store, on_result=on_result, notify=notify)
         room.stage = data["stage"]
         if room.stage not in ("round", "round_over", "match_over"):
             raise ValueError("bad stage")
@@ -997,6 +1047,8 @@ class Room:
             p.token, p.host, p.seat = entry["token"], bool(entry["host"]), entry["seat"]
             p.muted = bool(entry.get("muted", False))
             p.profile = entry.get("profile") if isinstance(entry.get("profile"), str) else None
+            devs = entry.get("devices")
+            p.devices = [d for d in devs if isinstance(d, str)][-MAX_DEVICES:] if isinstance(devs, list) else []
             if not isinstance(p.token, str) or not isinstance(p.seat, int) or not 0 <= p.seat < n:
                 raise ValueError("bad player")
             room.players.append(p)
