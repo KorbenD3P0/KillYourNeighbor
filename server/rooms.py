@@ -134,6 +134,7 @@ class Player:
         self.autopilot = False
         self.gone_at = None
         self.chat_times = collections.deque()
+        self.muted = False          # the host silenced this player's chat
 
     @property
     def connected(self):
@@ -151,6 +152,7 @@ class Room:
         self.shareKey = None        # slow mode: one key that takes the next open seat, for a link to hand to a group
         self.takeovers = {}         # CPU seat -> secret key: a person who opens that link takes the seat over, hand and score included
         self.chat = []              # the last CHAT_KEEP messages: {"name", "text", "ts", "system"?}
+        self.chatOff = False        # the host turned table chat off for everyone
         self.touched_wall = time.time()
         self.cfg = cfg
         self.rng = rng or random.Random()
@@ -510,9 +512,47 @@ class Room:
         del self.chat[:-CHAT_KEEP]
         return msg
 
+    async def _refresh(self):
+        """Tell everyone about a change in who can talk."""
+        if self.stage == "lobby":
+            await self._send_lobby()
+        else:
+            await self._send_presence()
+
+    async def mute(self, player, seat, on):
+        """Host: silence (or unsilence) one player's chat for the whole table."""
+        async with self.lock:
+            self._need_host(player)
+            target = self._player_for(seat)
+            if not isinstance(on, bool) or target is None or target is player:
+                raise RoomError("Pick another player.")
+            if target.muted == on:
+                return
+            target.muted = on
+            self._touch()
+            await self._refresh()
+
+    async def set_chat(self, player, off):
+        """Host: turn table chat off (or back on) for everyone."""
+        async with self.lock:
+            self._need_host(player)
+            if not isinstance(off, bool):
+                raise RoomError("Bad setting.")
+            if self.chatOff == off:
+                return
+            self.chatOff = off
+            msg = self._add_chat(None, "The host turned chat off." if off else "The host turned chat back on.", system=True)
+            self._touch()
+            await self._broadcast_chat(msg)
+            await self._refresh()
+
     async def chat_say(self, player, text):
         """A line of table talk from a seated player. Everyone at the table (and any table screen) gets it."""
         async with self.lock:
+            if self.chatOff:
+                raise RoomError("The host turned chat off.")
+            if player.muted:
+                raise RoomError("The host has muted you.")
             text = clean_chat(text)
             now = time.monotonic()
             q = player.chat_times
@@ -783,8 +823,10 @@ class Room:
     def _lobby_msg(self, player):
         return {
             "t": "lobby", "code": self.code,
-            "players": [{"seat": i, "name": p.name, "host": p.host, "connected": p.connected}
+            "players": [{"seat": i, "name": p.name, "host": p.host, "connected": p.connected,
+                         **({"muted": p.muted} if player is not None and player.host else {})}
                         for i, p in enumerate(self.players)],
+            "chatOff": self.chatOff, "youMuted": bool(player is not None and player.muted),
             "cpus": self.cpus, "startEffects": self.startEffects,
             "losingScore": self.losingScore, "losingMin": LOSING_MIN, "losingMax": LOSING_MAX,
             "decks": self.decks, "decksMin": DECKS_MIN, "decksMax": DECKS_MAX,
@@ -821,7 +863,11 @@ class Room:
             "events": events,
             "lines": [describe_event(e, name, viewer) for e in events],
             "host": bool(viewer is not None and viewer in self.humanAt and self.humanAt[viewer].host),
+            "chatOff": self.chatOff,
+            "youMuted": bool(viewer is not None and viewer in self.humanAt and self.humanAt[viewer].muted),
         }
+        if state["host"]:       # who is muted is the host's business, not the table's
+            state["muted"] = sorted(s for s, p in self.humanAt.items() if p.muted)
         # invitation keys go to the host only, and only for seats nobody has claimed (they are single-use)
         if state["host"] and self.invites:
             state["invites"] = {str(seat): key for seat, key in self.invites.items()}
@@ -866,7 +912,9 @@ class Room:
             "names": self.names, "isCpu": self.isCpu, "totals": self.totals, "wins": self.wins,
             "roundNo": self.roundNo, "roundPoints": self.roundPoints,
             "losers": self.losers, "matchWinners": self.matchWinners,
-            "players": [{"name": p.name, "token": p.token, "host": p.host, "seat": p.seat} for p in self.players],
+            "players": [{"name": p.name, "token": p.token, "host": p.host, "seat": p.seat, "muted": p.muted}
+                        for p in self.players],
+            "chatOff": self.chatOff,
             "invites": {str(k): v for k, v in self.invites.items()},
             "shareKey": self.shareKey,
             "takeovers": {str(k): v for k, v in self.takeovers.items()},
@@ -898,6 +946,7 @@ class Room:
         for entry in data["players"]:
             p = Player(clean_name(entry["name"]))
             p.token, p.host, p.seat = entry["token"], bool(entry["host"]), entry["seat"]
+            p.muted = bool(entry.get("muted", False))
             if not isinstance(p.token, str) or not isinstance(p.seat, int) or not 0 <= p.seat < n:
                 raise ValueError("bad player")
             room.players.append(p)
@@ -909,6 +958,7 @@ class Room:
         if room.shareKey is not None and not isinstance(room.shareKey, str):
             raise ValueError("bad invites")
         room._sync_share()
+        room.chatOff = bool(data.get("chatOff", False))
         room.takeovers = {int(k): v for k, v in data.get("takeovers", {}).items()}
         room._sync_takeovers()      # also covers files saved before takeover links existed
         for entry in data.get("chat", []):

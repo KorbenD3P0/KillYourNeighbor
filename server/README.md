@@ -14,7 +14,7 @@ own seat's view (own hand plus public facts).
 Client to server: `create {name, code?, cpus?, startEffects?, losingScore?, decks?, mode?, seats?, turnLimit?}`, `join {code, name}`, `rejoin {code, token}`,
 `claim {code, key, name}` (take an open seat in a take-your-time game), `watch {code}` (table screen: public view only), then `config {cpus?, startEffects?, losingScore?, decks?}`, `start`,
 `act {action}` (`{"type":"play","index":i}` / `{"type":"draw"}` / `{"type":"suit","suit":"Hearts"}`; also, at any time and not turn-bound, `{"type":"knock"}` and `{"type":"callout","target":seat}`),
-`chat {text}`, `renew {seat}`, `next`, `rematch`, `kick {seat}`, `skip`, `reissue {seat}`, `leave`, `ping`. In a live game only the host may config/start/kick/next/rematch; `skip` and `reissue` are host-only take-your-time tools.
+`chat {text}`, `renew {seat}`, `mute {seat, on}`, `chatoff {off}`, `next`, `rematch`, `kick {seat}`, `skip`, `reissue {seat}`, `leave`, `ping`. In a live game only the host may config/start/kick/next/rematch; `skip` and `reissue` are host-only take-your-time tools.
 Server to client: `hello` (carries the private token, sent once), `lobby`, `state`, `chat`, `chatlog`, `watching`, `error`,
 `kicked`, `left`, `replaced`, `closed`, `pong`.
 
@@ -77,3 +77,10 @@ and round wins, and a CPU never moves for them (a CPU already "thinking" about t
 the chat. The host can replace a link with `renew {seat}`. A seat that a person leaves (or is removed from) turns into a CPU
 and gets its own link. Keys are saved with take-your-time games. Round wins and points carry over; the game does not track
 losses beyond the match-ending score. After a live rematch, only the real CPUs are counted in the lobby: people who took a seat are players.
+
+## Moderating chat
+Host only: `mute {seat, on}` silences one player's chat for everyone (a muted player's `chat` gets an error and nothing is sent),
+and `chatoff {off}` turns table chat off for everybody, host included, with a note in the chat. Both work in the lobby and in a game
+(in the lobby `seat` is the player's list position). State carries `chatOff` and `youMuted` for everyone, and `muted` (a list of
+seats) for the host only. Mutes and the chat switch are saved with take-your-time games. A person who takes over a CPU's seat starts unmuted.
+Hiding someone's messages just for yourself is done in the page, not on the server.
