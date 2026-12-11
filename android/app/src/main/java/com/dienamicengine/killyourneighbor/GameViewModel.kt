@@ -33,6 +33,9 @@ data class CircleView(
     val loading: Boolean = false, val offline: Boolean = false,
 )
 
+/** Phone notifications for "it's your turn". [available] is false when this build has no Firebase config or the server has no key. */
+data class PushState(val available: Boolean = false, val on: Boolean = false, val needsPermission: Boolean = false)
+
 /** The transfer screen: [code] is the code to type on the other device once one has been made. */
 data class TransferView(val code: String? = null, val minutes: Int = 10, val loading: Boolean = false)
 
@@ -65,6 +68,7 @@ data class UiState(
     val profileView: ProfileView = ProfileView(),
     val circleView: CircleView = CircleView(),
     val transfer: TransferView = TransferView(),
+    val push: PushState = PushState(),
 )
 
 /** A one-time message for a snackbar; [id] changes so the same text can show twice. */
@@ -84,6 +88,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         override fun put(key: String, value: String?) { prefs.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply() }
     })
     private val profileApi = ProfileApi()
+    private val pushBook = PushBook(object : KeyValue {
+        override fun get(key: String) = prefs.getString(key, null)
+        override fun put(key: String, value: String?) { prefs.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply() }
+    })
     private val lookup = GamesLookup()
     private var lookupJob: Job? = null
 
@@ -105,6 +113,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { conn.messages.collect { handle(it) } }
         viewModelScope.launch { conn.reconnecting.collect { r -> _ui.update { it.copy(reconnecting = r) } } }
         _ui.update { it.copy(profile = profiles.get()) }
+        refreshPush()
         showTitle()
     }
 
@@ -198,6 +207,55 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleRecovery() = _ui.update { it.copy(profileView = it.profileView.copy(showRecovery = !it.profileView.showRecovery)) }
+
+    // ------------------------------------------------------------------ phone notifications
+
+    /** Work out what the title screen should offer: only when Firebase is set up here, and the person has not already said yes. */
+    fun refreshPush() {
+        val ctx = getApplication<Application>()
+        val available = Push.available(ctx)
+        val on = available && pushBook.enabled() && Push.allowed(ctx)
+        _ui.update { it.copy(push = PushState(available, on, available && Push.needsPermissionRequest(ctx))) }
+    }
+
+    /** The person asked for notifications (and, on Android 13+, granted the permission). */
+    fun enablePush() {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            when (profileApi.pushStatus()) {
+                PushResult.Unavailable -> { notice("Notifications aren\u2019t switched on at the game server yet. Try again later."); return@launch }
+                PushResult.Done -> {}
+                else -> { notice("Can\u2019t reach the server. Try again in a moment."); return@launch }
+            }
+            if (!Push.allowed(ctx)) { notice("Notifications are turned off for this app in Android settings."); return@launch }
+            pushBook.setEnabled(true)
+            refreshPush()
+            notice("You\u2019ll get a nudge when it\u2019s your turn in a take-your-time game.", good = true)
+            registerForPush(_ui.value.games.mapNotNull { r -> r.summary?.takeIf { it.slow }?.let { r.saved } })
+        }
+    }
+
+    fun disablePush() {
+        viewModelScope.launch {
+            val (token, codes) = pushBook.registered()
+            pushBook.setEnabled(false)
+            pushBook.clearRegistered()
+            refreshPush()
+            notice("Notifications are off.", good = true)
+            if (token != null) codes.forEach { c -> saved.find(c)?.let { g -> profileApi.pushUnregister(g.code, g.token, token) } }
+        }
+    }
+
+    /** Register this phone for each of these take-your-time games it has not been registered for yet. Failures are retried next time. */
+    private suspend fun registerForPush(slow: List<SavedGame>) {
+        val ctx = getApplication<Application>()
+        if (slow.isEmpty() || !pushBook.enabled() || !Push.allowed(ctx)) return
+        val token = Push.token(ctx) ?: return
+        val todo = pushBook.pending(token, slow.map { it.code })
+        slow.filter { it.code in todo }.forEach { g ->
+            if (profileApi.pushRegister(g.code, g.token, token) == PushResult.Done) pushBook.markRegistered(token, g.code)
+        }
+    }
 
     // ------------------------------------------------------------------ moving to another device
 
@@ -337,9 +395,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             val gone = out.filter { it.gone }.map { it.code }
-            gone.forEach { saved.remove(it) }
+            gone.forEach { saved.remove(it); pushBook.markGone(it) }
             val live = out.filter { !it.gone }.associateBy { it.code }
             _ui.update { it.copy(games = rows(live), gamesLoading = false, gamesOffline = false) }
+            registerForPush(list.filter { live[it.code]?.slow == true })
             if (gone.isNotEmpty()) notice(if (gone.size == 1) "A finished game was removed from your list." else "${gone.size} finished games were removed from your list.")
         }
     }
@@ -367,6 +426,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Forget a game in the list for good (the seat stays taken until the host removes it). */
     fun forget(code: String) {
+        saved.find(code)?.let { g -> pushBook.registered().first?.let { t -> viewModelScope.launch { profileApi.pushUnregister(g.code, g.token, t) } } }
+        pushBook.markGone(code)
         saved.remove(code)
         _ui.update { it.copy(games = it.games.filter { r -> r.saved.code != code }) }
     }
