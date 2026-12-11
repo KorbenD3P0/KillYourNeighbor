@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** TITLE: start here, with the list of games in progress. HOME: the join/host forms. */
-enum class Screen { LOADING, TITLE, HOME, CLAIM, LOBBY, GAME, PROFILE }
+enum class Screen { LOADING, TITLE, HOME, CLAIM, LOBBY, GAME, PROFILE, CIRCLES, CIRCLE }
 
 data class Session(val code: String, val token: String)
 
@@ -25,6 +25,12 @@ data class Session(val code: String, val token: String)
 data class ProfileView(
     val stats: ProfileStats? = null, val history: List<HistoryGame> = emptyList(),
     val loading: Boolean = false, val offline: Boolean = false, val showRecovery: Boolean = false,
+)
+
+/** The circles screens' content. [open] is the circle whose leaderboard is showing. */
+data class CircleView(
+    val list: List<CircleSummary> = emptyList(), val open: ServerMessage.Circle? = null,
+    val loading: Boolean = false, val offline: Boolean = false,
 )
 
 /** One row of "My games": what we saved, plus what the server last said about it (null until it answers). */
@@ -54,6 +60,7 @@ data class UiState(
     val gamesOffline: Boolean = false,
     val profile: SavedProfile? = null,
     val profileView: ProfileView = ProfileView(),
+    val circleView: CircleView = CircleView(),
 )
 
 /** A one-time message for a snackbar; [id] changes so the same text can show twice. */
@@ -130,7 +137,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun signedOut() {
         profiles.clear()
-        _ui.update { it.copy(profile = null, profileView = ProfileView()) }
+        _ui.update { it.copy(profile = null, profileView = ProfileView(), circleView = CircleView()) }
     }
 
     private fun profileFailed(r: ProfileResult) {
@@ -187,6 +194,71 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleRecovery() = _ui.update { it.copy(profileView = it.profileView.copy(showRecovery = !it.profileView.showRecovery)) }
+
+    // ------------------------------------------------------------------ circles
+
+    fun showCircles() {
+        if (_ui.value.profile == null) return
+        _ui.update { it.copy(screen = Screen.CIRCLES) }
+        refreshCircles()
+    }
+
+    fun backToProfile() = _ui.update { it.copy(screen = Screen.PROFILE) }
+
+    fun backToCircles() { _ui.update { it.copy(screen = Screen.CIRCLES, circleView = it.circleView.copy(open = null)) }; refreshCircles() }
+
+    fun refreshCircles() {
+        val p = _ui.value.profile ?: return
+        _ui.update { it.copy(circleView = it.circleView.copy(loading = true)) }
+        viewModelScope.launch { circleResult(profileApi.circles(p)) }
+    }
+
+    fun openCircle(id: Int) {
+        val p = _ui.value.profile ?: return
+        _ui.update { it.copy(screen = Screen.CIRCLE, circleView = it.circleView.copy(loading = true)) }
+        viewModelScope.launch { circleResult(profileApi.circleOpen(p, id)) }
+    }
+
+    fun refreshOpenCircle() = _ui.value.circleView.open?.let { openCircle(it.id) }
+
+    fun createCircle(name: String) = circleAction({ p -> profileApi.circleNew(p, name) }, "Circle made. Share its code so friends can join.")
+    fun joinCircle(code: String) = circleAction({ p -> profileApi.circleJoin(p, code) }, "You joined the circle.")
+    fun renameCircle(name: String) = _ui.value.circleView.open?.let { c -> circleAction({ p -> profileApi.circleRename(p, c.id, name) }, "Circle renamed.") }
+    fun removeFromCircle(member: String) = _ui.value.circleView.open?.let { c -> circleAction({ p -> profileApi.circleRemove(p, c.id, member) }, "Removed.") }
+
+    fun leaveCircle() {
+        val c = _ui.value.circleView.open ?: return
+        circleAction({ p -> profileApi.circleLeave(p, c.id) }, "You left ${c.name}.")
+    }
+
+    private fun circleAction(call: suspend (SavedProfile) -> CircleResult, done: String) {
+        val p = _ui.value.profile ?: return
+        _ui.update { it.copy(circleView = it.circleView.copy(loading = true)) }
+        viewModelScope.launch { circleResult(call(p), done) }
+    }
+
+    private fun circleResult(r: CircleResult, say: String? = null) {
+        when (r) {
+            is CircleResult.One -> {
+                _ui.update { it.copy(screen = Screen.CIRCLE, circleView = it.circleView.copy(open = r.circle, loading = false, offline = false)) }
+                say?.let { notice(it, good = true) }
+            }
+            is CircleResult.Many -> {
+                _ui.update { it.copy(screen = Screen.CIRCLES, circleView = CircleView(list = r.circles)) }
+                say?.let { notice(it, good = true) }
+            }
+            is CircleResult.Refused -> {
+                _ui.update { it.copy(circleView = it.circleView.copy(loading = false)) }
+                notice(r.message)
+                // a circle that is gone, or that we were removed from, belongs back on the list
+                if (_ui.value.screen == Screen.CIRCLE && (r.message.contains("no longer exists") || r.message.contains("not in that circle"))) backToCircles()
+            }
+            CircleResult.Offline -> {
+                _ui.update { it.copy(circleView = it.circleView.copy(loading = false, offline = true)) }
+                notice("Can\u2019t reach the server. Try again in a moment.")
+            }
+        }
+    }
 
     // ------------------------------------------------------------------ storage
 
