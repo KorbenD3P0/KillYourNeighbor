@@ -20,7 +20,8 @@ Table calls, which are NOT turn-bound (any seat may make them at any moment of a
     callout(caller, target)     accuse `target` of not knocking at 1 card
 
 The knock rule: play down to 1 card and you must knock before the next player acts (plays or draws).
-Miss that and you are "caught" until you act again. A call-out against a caught seat makes that seat's
+Miss that and you are "caught" until you act again. A call-out against a caught seat (or against a seat
+sitting on 1 card that has not knocked yet, even before the next player has acted) makes that seat's
 next turn draw-only. Nothing in view() says who is caught: noticing is the players' job.
 A knock with more than 1 card, or a call-out of someone who is not caught, is free the first time in a
 round and costs the offender a penalty card each time after that.
@@ -271,8 +272,12 @@ class Game:
         mark = len(self.events)
         if target in self.drawOnly:
             return []                    # somebody was a moment quicker: not a false alarm, nothing to do
-        if target in self.caught:
-            self.caught.remove(target)
+        pending = target == self.watch and not self.knocked[target]    # at 1 card, no knock yet
+        if target in self.caught or pending:
+            if target in self.caught:
+                self.caught.remove(target)
+            if pending:
+                self.watch = None
             self.drawOnly.append(target)
             self._emit("callout", seat=caller, target=target, ok=True)
             self._settle()               # if it is already their turn, they draw right now

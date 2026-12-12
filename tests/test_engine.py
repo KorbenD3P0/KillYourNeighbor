@@ -263,6 +263,18 @@ class Knocking(unittest.TestCase):
         self.assertEqual(g.turn, 1)
         self.assertEqual(g.drawOnly, [])
 
+    def test_call_out_before_next_player_acts_is_valid(self):
+        g = knock_game()                                   # seat 0 is at 1 card and has not knocked
+        events = g.callout(1, 0)                           # seat 1 has not acted yet
+        self.assertTrue(events[0]["ok"])
+        self.assertEqual(g.badCalls[1], 0)
+        self.assertEqual(g.drawOnly, [0])
+        g2 = knock_game()
+        g2.knock(0)
+        g2.callout(1, 0)                                   # knocked in time: still a false alarm
+        self.assertEqual(g2.drawOnly, [])
+        self.assertEqual(g2.badCalls[1], 1)
+
     def test_called_out_player_cannot_play_card_and_view_has_no_legal_moves(self):
         g = knock_game()
         g.apply(1, {"type": "play", "index": 0})
