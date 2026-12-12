@@ -153,6 +153,7 @@ private fun Seats(s: GameState, vm: GameViewModel, reactions: List<Reaction>) {
                         else if (!s.cpu[seat] && !s.connected[seat]) add(if (s.slow) "away" else "reconnecting")
                         if (turn) add("TURN")
                         if (s.playing && seat in s.view.calledOut) add("called out: must draw")
+                        if (s.playing && seat in s.view.knocked) add("knocked ✓")
                     }
                     if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     val count = s.view.handCounts[seat]

@@ -41,6 +41,7 @@ data class GameView(
     val seat: Int?, val phase: String, val turn: Int, val direction: Int, val top: Card, val currentSuit: String,
     val pendingDraw: Int, val penaltyFace: String, val handCounts: List<Int>, val deckCount: Int,
     val winner: Int?, val calledOut: List<Int>, val hand: List<Card>, val legal: Set<Int>, val legalSuits: List<String>,
+    val knocked: List<Int> = emptyList(),
 ) {
     companion object {
         fun from(o: JSONObject): GameView {
@@ -53,6 +54,7 @@ data class GameView(
                 deckCount = o.optInt("deckCount", 0), winner = o.intOrNull("winner"),
                 calledOut = o.intList("calledOut"), hand = hand, legal = o.intList("legal").toSet(),
                 legalSuits = o.optJSONArray("legalSuits")?.strings() ?: emptyList(),
+                knocked = o.intList("knocked"),
             )
         }
     }
