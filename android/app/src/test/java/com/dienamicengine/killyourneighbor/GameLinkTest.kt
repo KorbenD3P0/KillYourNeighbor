@@ -29,4 +29,18 @@ class GameLinkTest {
     }
 
     @Test fun emptyKeyAndBackBecomeNull() = assertEquals(GameLink("ABCD", null, null), parseGameLink("?code=ABCD&key=&back="))
+
+    @Test fun transferCodeFromAScannedLink() {
+        assertEquals("K7Q2M9XA", parseTransferCode("K7Q2M9XA"))
+        assertEquals("K7Q2M9XA", parseTransferCode("k7q2-m9xa"))
+        assertEquals("K7Q2M9XA", parseTransferCode(" K7Q2 M9XA "))
+    }
+
+    @Test fun transferCodesThatCannotBeRealAreIgnored() {
+        assertNull(parseTransferCode(null))
+        assertNull(parseTransferCode(""))
+        assertNull(parseTransferCode("ABC"))
+        assertNull(parseTransferCode("A".repeat(13)))
+        assertNull(parseTransferCode("<b>x</b>"))
+    }
 }

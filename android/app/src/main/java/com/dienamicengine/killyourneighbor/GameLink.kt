@@ -19,3 +19,12 @@ fun parseGameLink(text: String): GameLink? {
     if (code.isEmpty() || code.length > 24) return null
     return GameLink(code, params["key"]?.trim()?.ifEmpty { null }, params["back"]?.trim()?.ifEmpty { null })
 }
+
+/**
+ * The transfer code in a link made by "Send to my phone" on the website (https://dienamic-engine.com/kyn/?transfer=ABCDEFGH), or null
+ * if there is none or it cannot be a code. Only letters and digits are kept, as on the website.
+ */
+fun parseTransferCode(raw: String?): String? {
+    val code = (raw ?: return null).filter { it.isLetterOrDigit() && it.code < 128 }.uppercase()
+    return code.takeIf { it.length in 6..12 }
+}
