@@ -183,12 +183,16 @@ class Nudges(SlowBase):
         code, bots, turn, away = await self.table()
         self.assertEqual(self.sender.sent, [])
         actor, _, st = bots[turn]
-        for _ in range(4):
+        for _ in range(12):                    # a knock, a suit choice or a skip does not pass the turn, so allow plenty of moves
             st = await self.move(actor, st)
             await asyncio.sleep(0.05)
             if self.room(code).game.turn == away:
                 break
         self.assertEqual(self.room(code).game.turn, away)
+        for _ in range(100):
+            if self.sender.sent:
+                break
+            await asyncio.sleep(0.05)
         self.assertEqual(self.sender.sent, [(DEVICE, "Kill Your Neighbor", f"It's your turn in game {code}.", {"type": "turn", "code": code})])
         self.assertNotIn("hand", str(self.sender.sent))
 
@@ -210,12 +214,15 @@ class Nudges(SlowBase):
         await self.stop(); await self.boot()
         code, bots, turn, away = await self.table()
         actor, _, st = bots[turn]
-        for _ in range(4):
+        for _ in range(12):                    # a knock, a suit choice or a skip does not pass the turn, so allow plenty of moves
             st = await self.move(actor, st)
             await asyncio.sleep(0.05)
             if self.room(code).game.turn == away:
                 break
-        await asyncio.sleep(0.05)
+        for _ in range(100):                      # the send happens in the background: wait for it rather than guess how long
+            if self.sender.sent and not self.room(code).humanAt[away].devices:
+                break
+            await asyncio.sleep(0.05)
         self.assertEqual(len(self.sender.sent), 1)
         self.assertEqual(self.room(code).humanAt[away].devices, [])
 
@@ -230,7 +237,7 @@ class Nudges(SlowBase):
         code, bots, turn, away = await self.table()
         self.room(code).humanAt[away].last_push = __import__("time").monotonic()      # they were just told
         actor, _, st = bots[turn]
-        for _ in range(4):
+        for _ in range(12):                    # a knock, a suit choice or a skip does not pass the turn, so allow plenty of moves
             st = await self.move(actor, st)
             await asyncio.sleep(0.05)
             if self.room(code).game.turn == away:

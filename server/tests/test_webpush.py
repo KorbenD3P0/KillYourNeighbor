@@ -268,13 +268,17 @@ class Nudge(SlowBase):
         await self.settle(code, 1)
         self.web.answer = push.INVALID
         actor, _, state = bots[turn]
-        for _ in range(4):
+        for _ in range(12):                    # a knock, a suit choice or a skip does not pass the turn, so allow plenty of moves
             await actor.send(t="act", action=choose_action(state["view"]))
             state = await actor.recv("state")
             await asyncio.sleep(0.05)
             if self.room(code).game.turn == away:
                 break
         self.assertEqual(self.room(code).game.turn, away)
+        for _ in range(100):                      # the sends happen in the background: wait for them
+            if self.web.sent and self.sender.sent and "d" * 40 in self.room(code).humanAt[away].devices and browser not in self.room(code).humanAt[away].devices:
+                break
+            await asyncio.sleep(0.05)
         self.assertEqual([d[0] for d in self.web.sent], [browser])
         self.assertEqual([d[0] for d in self.sender.sent], ["d" * 40])
         self.assertEqual(self.web.sent[0][2:], ("It's your turn in game %s." % code, {"type": "turn", "code": code}))
