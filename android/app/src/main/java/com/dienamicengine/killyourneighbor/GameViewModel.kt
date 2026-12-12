@@ -314,6 +314,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Redeem a transfer code from the website or another phone: take over its profile and games on this phone. */
+    /** What was typed or pasted in "Receive here": a personal link or invitation copied from a game, or a transfer code. */
+    fun receive(text: String) {
+        if (parseGameLink(text) != null) { openPastedLink(text); return }
+        claimTransfer(text.filter { it.isLetterOrDigit() }.take(12))
+    }
+
     fun claimTransfer(code: String) {
         _ui.update { it.copy(transfer = it.transfer.copy(loading = true)) }
         viewModelScope.launch {

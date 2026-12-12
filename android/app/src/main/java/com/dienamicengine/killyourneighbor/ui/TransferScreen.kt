@@ -42,14 +42,14 @@ fun TransferScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifier
         Text("Bring your profile and the games you are in from the website (or another phone) with a one-time code.", style = MaterialTheme.typography.bodyLarge)
 
         Panel("Receive here") {
-            Text("On the website, open Kill Your Neighbor, choose “Move to the app or another device”, then “Make a transfer code”. Type it here.",
+            Text("On the website, open Kill Your Neighbor, choose “Move to the app or another device”, then “Make a transfer code”, and type it here. Or paste a personal link copied from a game (“Copy my personal link”).",
                 style = MaterialTheme.typography.bodyMedium)
             if (t.incoming != null) {
                 Text(if (ui.profile != null) "Press Move here to bring your games over. This replaces the profile on this phone (${ui.profile.name})."
                      else "Press Move here to bring your profile and games to this phone.", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
             }
-            OutlinedTextField(code, { code = it.take(12) }, label = { Text("Transfer code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Button({ vm.claimTransfer(code); code = "" }, Modifier.fillMaxWidth(), enabled = code.isNotBlank() && !t.loading) {
+            OutlinedTextField(code, { code = it.take(600) }, label = { Text("Transfer code or personal link") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Button({ vm.receive(code); code = "" }, Modifier.fillMaxWidth(), enabled = code.isNotBlank() && !t.loading) {
                 Text(if (t.loading) "Working…" else "Move here")
             }
         }
