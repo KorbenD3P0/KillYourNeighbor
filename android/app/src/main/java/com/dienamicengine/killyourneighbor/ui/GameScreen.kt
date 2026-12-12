@@ -76,6 +76,7 @@ fun GameScreen(ui: UiState, vm: GameViewModel, onOpenChat: () -> Unit, modifier:
             InvitePanel(s, vm)
             TakeoverPanel(s, vm)
             HostTools(s, vm)
+            if (s.slow && s.seat != null) PushPanel(ui, vm)
             if (s.slow && s.seat != null) ReturnLink(vm)
             Log(ui.log)
             Rules(s)
