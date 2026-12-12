@@ -85,13 +85,14 @@ fun TableGameScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifie
     val s = ui.game ?: return
     KeepAwake()
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val wide = maxWidth >= 720.dp
+        val wide = maxWidth >= 720.dp      // a tablet or a phone on its side: seats on the left, the table centre on the right
         val k = if (maxHeight < 520.dp) 0.62f else 1f      // a short landscape phone: shrink the cards so the table centre fits without scrolling
+        val seatsPerRow = if (k < 1f || (s.names.size > 3 && maxWidth >= 960.dp)) 2 else 1      // very wide: two columns of seats, so four players fit beside the table centre
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Code ${s.code}  ·  Round ${s.round}  ·  Lose at ${s.losingScore}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { TableSeats(s, ui.reactions, if (k < 1f) 2 else 1) }
+                    Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { TableSeats(s, ui.reactions, seatsPerRow) }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) { TableCenterBig(s, k); TableResults(s) }
                 }
             } else {
