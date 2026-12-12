@@ -16,12 +16,12 @@ val keyProps = Properties().apply { file("$keyDir/keystore.properties").takeIf {
 
 android {
     namespace = "com.dienamicengine.killyourneighbor"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.dienamicengine.kyn"
         minSdk = 24
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0"
         // For testing only: ./gradlew -PkynWs=ws://10.0.2.2:8799/ws points the app at a server on the dev machine (the emulator's
