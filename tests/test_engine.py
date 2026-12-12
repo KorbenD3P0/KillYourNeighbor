@@ -356,6 +356,24 @@ class Knocking(unittest.TestCase):
         self.assertEqual(after["calledOut"], [])
         self.assertNotIn("caught", json.dumps(after).lower())
 
+    def test_a_player_can_be_caught_and_called_out_every_time_they_reach_one_card(self):
+        g = knock_game()
+        for lap in range(3):
+            self.assertEqual(len(g.hands[0]), 1)
+            seat = g.turn
+            g.apply(seat, {"type": "draw"})                # the next player acts without seat 0 having knocked
+            self.assertEqual(g.caught, [0], lap)
+            g.callout(1 if seat != 1 else 2, 0)            # called out: its next turn is draw-only
+            self.assertEqual(g.drawOnly, [0], lap)
+            while len(g.hands[0]) == 1:
+                g.apply(g.turn, {"type": "draw"})          # the turn reaches seat 0, which has to draw
+            self.assertEqual((len(g.hands[0]), g.drawOnly), (2, []), lap)
+            while g.turn != 0:
+                g.apply(g.turn, {"type": "draw"})
+            g.hands[0] = [[("6"), g.currentSuit], H("9")]  # something playable and a spare, then down to 1 card again
+            g.pendingDraw, g.drawOnly = 0, []
+            g.apply(0, {"type": "play", "index": 0})
+
     def test_forced_penalty_draw_resets_knock_tracking(self):
         g = knock_game()
         g.apply(1, {"type": "play", "index": 0})
