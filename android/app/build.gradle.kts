@@ -19,7 +19,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.dienamicengine.killyourneighbor"
+        applicationId = "com.dienamicengine.kyn"
         minSdk = 24
         targetSdk = 34
         versionCode = 1
