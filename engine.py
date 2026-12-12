@@ -333,6 +333,8 @@ class Game:
             "deckCount": len(self.deck),
             "winner": self.winner,
             "calledOut": list(self.drawOnly),
+            # knocks happen out loud at the table, so who has knocked (at 1 card) is public
+            "knocked": [s for s in range(self.seatCount) if self.knocked[s] and len(self.hands[s]) == 1],
         }
         if seat is not None:
             hand = self.hands[seat]

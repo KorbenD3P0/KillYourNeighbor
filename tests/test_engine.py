@@ -153,7 +153,7 @@ class Rules(unittest.TestCase):
 
 class Privacy(unittest.TestCase):
     VIEW_KEYS = {"seat", "phase", "turn", "direction", "top", "currentSuit", "pendingDraw", "penaltyFace",
-                 "handCounts", "deckCount", "winner", "hand", "legal", "legalSuits", "calledOut"}
+                 "handCounts", "deckCount", "winner", "hand", "legal", "legalSuits", "calledOut", "knocked"}
 
     def test_view_contains_only_own_hand(self):
         g = rigged([[H("5")], [H("6")], [H("7")]], H("8"))
@@ -262,6 +262,18 @@ class Knocking(unittest.TestCase):
         self.assertEqual(len(g.hands[0]), 2)               # they were forced to draw at once
         self.assertEqual(g.turn, 1)
         self.assertEqual(g.drawOnly, [])
+
+    def test_view_shows_who_has_knocked(self):
+        g = knock_game()
+        self.assertEqual(g.view(1)["knocked"], [])
+        g.knock(0)
+        self.assertEqual(g.view(1)["knocked"], [0])
+        self.assertEqual(g.view(None)["knocked"], [0])
+        g.apply(1, {"type": "play", "index": 0})
+        g.apply(2, {"type": "play", "index": 0})
+        g.callout(1, 0)                                    # nothing to call out; seat 0 knocked
+        g.apply(0, {"type": "draw"})                       # back to 2 cards: no longer shown
+        self.assertEqual(g.view(1)["knocked"], [])
 
     def test_call_out_before_next_player_acts_is_valid(self):
         g = knock_game()                                   # seat 0 is at 1 card and has not knocked
