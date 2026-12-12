@@ -14,6 +14,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,6 +34,8 @@ fun TransferScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifier
     val t = ui.transfer
     val (hasProfile, games) = vm.transferContents()
     val clipboard = LocalClipboardManager.current
+    // a code from a scanned link: put it in the box, but leave pressing Move here to the person
+    LaunchedEffect(t.incoming) { t.incoming?.let { code = it } }
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("TRANSFER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         Text("Move from another device", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold)
@@ -41,6 +44,10 @@ fun TransferScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifier
         Panel("Receive here") {
             Text("On the website, open Kill Your Neighbor, choose “Move to the app or another device”, then “Make a transfer code”. Type it here.",
                 style = MaterialTheme.typography.bodyMedium)
+            if (t.incoming != null) {
+                Text(if (ui.profile != null) "Press Move here to bring your games over. This replaces the profile on this phone (${ui.profile.name})."
+                     else "Press Move here to bring your profile and games to this phone.", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+            }
             OutlinedTextField(code, { code = it.take(12) }, label = { Text("Transfer code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Button({ vm.claimTransfer(code); code = "" }, Modifier.fillMaxWidth(), enabled = code.isNotBlank() && !t.loading) {
                 Text(if (t.loading) "Working…" else "Move here")

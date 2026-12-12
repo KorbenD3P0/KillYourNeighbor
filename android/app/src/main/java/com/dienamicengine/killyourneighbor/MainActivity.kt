@@ -67,6 +67,8 @@ class MainActivity : ComponentActivity() {
         // tapping a "your turn" notification: Android hands the message's data to the launcher intent as extras
         if (i?.getStringExtra("type") == "turn") i.getStringExtra("code")?.let { vm.resume(it) }
         val d = i?.data ?: return
+        val transfer = parseTransferCode(d.getQueryParameter("transfer"))
+        if (transfer != null && d.getQueryParameter("code") == null) { vm.openTransferLink(transfer); return }
         vm.openLink(d.getQueryParameter("code"), d.getQueryParameter("key"), d.getQueryParameter("back"))
     }
 }

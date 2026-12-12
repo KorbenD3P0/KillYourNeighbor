@@ -37,7 +37,7 @@ data class CircleView(
 data class PushState(val available: Boolean = false, val on: Boolean = false, val needsPermission: Boolean = false)
 
 /** The transfer screen: [code] is the code to type on the other device once one has been made. */
-data class TransferView(val code: String? = null, val minutes: Int = 10, val loading: Boolean = false)
+data class TransferView(val code: String? = null, val minutes: Int = 10, val loading: Boolean = false, val incoming: String? = null)
 
 /** One row of "My games": what we saved, plus what the server last said about it (null until it answers). */
 data class GameRow(val saved: SavedGame, val summary: GameSummary?)
@@ -282,6 +282,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ moving to another device
 
     fun showTransfer() = _ui.update { it.copy(screen = Screen.TRANSFER, transfer = TransferView()) }
+
+    /**
+     * A scanned "Send to my phone" link: show the transfer screen with the code ready, and wait for the person to press Move here.
+     * It never claims by itself (a link from someone else could swap the profile on this phone), and never pulls anyone out of a game.
+     */
+    fun openTransferLink(code: String) {
+        val inGame = _ui.value.screen == Screen.LOBBY || _ui.value.screen == Screen.GAME
+        if (inGame) { notice("A transfer link was opened. Go back to the title screen, then open it again."); return }
+        _ui.update { it.copy(screen = Screen.TRANSFER, transfer = TransferView(incoming = code)) }
+    }
 
     /** How many things a transfer code from this phone would carry: whether signed in, and how many saved games. */
     fun transferContents(): Pair<Boolean, Int> = (_ui.value.profile != null) to saved.all().size
