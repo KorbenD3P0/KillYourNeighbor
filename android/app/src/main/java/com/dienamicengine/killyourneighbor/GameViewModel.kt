@@ -238,7 +238,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             pushBook.setEnabled(true)
             refreshPush()
             notice("You\u2019ll get a nudge when it\u2019s your turn in a take-your-time game.", good = true)
-            registerForPush(_ui.value.games.mapNotNull { r -> r.summary?.takeIf { it.slow }?.let { r.saved } })
+            val current = _ui.value.game?.takeIf { it.slow && it.seat != null }?.let { g -> saved.find(g.code) }
+            registerForPush((_ui.value.games.mapNotNull { r -> r.summary?.takeIf { it.slow }?.let { r.saved } } + listOfNotNull(current)).distinctBy { it.code })
         }
     }
 
@@ -250,6 +251,20 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             refreshPush()
             notice("Notifications are off.", good = true)
             if (token != null) codes.forEach { c -> saved.find(c)?.let { g -> profileApi.pushUnregister(g.code, g.token, token) } }
+        }
+    }
+
+    private val pushTried = mutableSetOf<String>()
+
+    /** Playing a take-your-time game right now: make sure this phone is registered for it, without waiting for the title screen's list to refresh. */
+    private fun registerCurrentGameForPush(code: String) {
+        if (!pushTried.add(code)) return
+        viewModelScope.launch {
+            val game = saved.find(code)
+            if (game == null) { pushTried.remove(code); return@launch }
+            registerForPush(listOf(game))
+            val token = Push.token(getApplication<Application>())
+            if (token != null && pushBook.enabled() && pushBook.pending(token, listOf(code)).isNotEmpty()) pushTried.remove(code)     // did not go through: try again next time
         }
     }
 
@@ -650,6 +665,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (!quiet && _ui.value.popupsOn) enqueuePopups(Popups.build(s, s.seat))
                 turnNudge(s)
+                if (s.slow && s.seat != null) registerCurrentGameForPush(s.code)
             }
             is ServerMessage.Chat -> {
                 _ui.update {
