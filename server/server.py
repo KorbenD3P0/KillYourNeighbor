@@ -11,7 +11,7 @@ import os
 import sys
 import time
 
-from aiohttp import WSMsgType, web
+from aiohttp import WSCloseCode, WSMsgType, web
 
 from rooms import (MAX_PLAYERS, Config, check_decks, check_losing_score, check_seats, check_turn_limit, Room, RoomError,
                    normalize_code, random_code, validate_custom_code, NOT_OPEN, BAD_INVITE)
@@ -130,8 +130,10 @@ def make_app(cfg=None, allowed_origins=None, dev=False, data_dir=None, pusher=No
     app["handoff_new"] = Limiter(10, 600)    # transfer codes issued per IP per 10 minutes
     app["handoff_fail"] = Limiter(10, 60)    # wrong transfer codes per IP per minute
     app["conns"] = collections.Counter()
+    app["sockets"] = set()                   # every open WebSocket, so a shutdown can hang up on all of them at once
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/health", health)
+    app.on_shutdown.append(_hang_up)
     app.on_startup.append(_load_saved)
     app.on_startup.append(lambda a: _start_janitor(a))
     app.on_cleanup.append(lambda a: _stop_janitor(a))
@@ -171,6 +173,16 @@ async def _start_janitor(app):
     app["janitor"] = asyncio.create_task(_janitor(app))
 
 
+async def _hang_up(app):
+    """Runs the moment the server is told to stop. Players' sockets never end by themselves, and the server would wait
+    for them (aiohttp's shutdown timeout) while systemd gives up and kills it. Close them with "going away", the code that
+    means "reconnect later": clients keep their seat and come back when the server is up again. (Deliberately NOT the
+    "closed" message: that tells a client its game is over, and it forgets the seat.)"""
+    sockets = list(app["sockets"])
+    await asyncio.gather(*(ws.close(code=WSCloseCode.GOING_AWAY, message=b"Server restarting") for ws in sockets),
+                         return_exceptions=True)
+
+
 async def _stop_janitor(app):
     app["janitor"].cancel()
     if app["profiles"] is not None:
@@ -192,6 +204,7 @@ async def ws_handler(request):
     await ws.prepare(request)
     app["conns"][ip] += 1
     client = WsClient(ws, ip, app["cfg"].msg_limit)
+    app["sockets"].add(ws)
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -210,6 +223,7 @@ async def ws_handler(request):
             except (ValueError, TypeError):
                 await client.send({"t": "error", "msg": "Bad message."})
     finally:
+        app["sockets"].discard(ws)
         app["conns"][ip] -= 1
         if app["conns"][ip] <= 0:
             del app["conns"][ip]
@@ -606,7 +620,8 @@ def main():
     data_dir = os.environ.get("KYN_DATA_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
     app = make_app(dev=os.environ.get("KYN_DEV") == "1", data_dir=data_dir)
     web.run_app(app, host=os.environ.get("KYN_HOST", "127.0.0.1"),
-                port=int(os.environ.get("KYN_PORT", "8791")))
+                port=int(os.environ.get("KYN_PORT", "8791")),
+                shutdown_timeout=5)       # sockets are hung up on first (see _hang_up); this only bounds any stragglers
 
 
 if __name__ == "__main__":
