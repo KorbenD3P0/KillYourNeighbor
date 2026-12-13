@@ -77,6 +77,12 @@ class Rules(unittest.TestCase):
         g.apply(0, {"type": "play", "index": 0})
         self.assertEqual((g.direction, g.turn), (-1, 2))
 
+    def test_king_skips_the_other_player_at_a_two_player_table(self):
+        g = rigged([[H("K"), H("9")], [H("5")]], H("8"))
+        g.apply(0, {"type": "play", "index": 0})
+        self.assertEqual((g.direction, g.turn), (1, 0))             # the King's player goes again
+        self.assertEqual([e["kind"] for e in g.events if e["kind"] in ("skip", "reverse")], ["skip"])
+
     def test_jack_two_step_turn(self):
         g = rigged([[H("J"), H("9")], [H("5", "Clubs"), H("6", "Clubs")]], H("8"))
         g.apply(0, {"type": "play", "index": 0})

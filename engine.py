@@ -514,8 +514,12 @@ class Game:
             skip = 1
             self._emit("skip")
         elif card[0] == "K":
-            self.direction = -self.direction
-            self._emit("reverse")
+            if self.seatCount == 2:
+                skip = 1                 # reversing a two-seat table changes nothing, so a King skips the other seat like a 4
+                self._emit("skip")
+            else:
+                self.direction = -self.direction
+                self._emit("reverse")
         elif card[0] == "J":
             self.phase = "choose_suit"   # the turn passes once the suit is chosen
             self._advanceAfterSuit = True
