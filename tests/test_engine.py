@@ -106,6 +106,58 @@ class Rules(unittest.TestCase):
         with self.assertRaises(IllegalAction):
             g.apply(1, {"type": "draw"})
 
+    def test_going_out_on_a_joker_waits_for_the_penalty_to_settle(self):
+        J = ["Joker", "none"]
+        g = rigged([[J], [J, H("3")]], H("8"), deck=[H("9", "Clubs")] * 20)
+        g.apply(0, {"type": "play", "index": 0})
+        self.assertEqual((g.phase, g.turn, g.pendingDraw, len(g.hands[0])), ("play", 1, 5, 0))
+        self.assertTrue(any(e["kind"] == "out_pending" for e in g.events))
+        self.assertEqual(g.view(1)["legal"], [0])                    # seat 1 can stack its own Joker
+        g.apply(1, {"type": "play", "index": 0})
+        self.assertEqual((g.phase, g.turn, g.pendingDraw), ("play", 0, 10))
+        self.assertEqual(g.view(0)["legal"], [])                     # seat 0 has nothing to stack with
+        g.apply(0, {"type": "draw"})                                 # back in the game with 10 cards
+        self.assertEqual((g.phase, len(g.hands[0]), g.turn, g.pendingDraw), ("play", 10, 1, 0))
+        self.assertIsNone(g.winner)
+
+    def test_going_out_on_a_two_wins_when_nobody_stacks_it(self):
+        g = rigged([[H("2")], [H("4"), H("5")]], H("8"), deck=[H("9", "Clubs")] * 20)
+        g.apply(0, {"type": "play", "index": 0})
+        self.assertEqual((g.phase, g.pendingDraw), ("play", 2))
+        g.apply(1, {"type": "draw"})                                 # seat 1 has no 2 and takes the penalty
+        self.assertEqual((g.phase, g.winner, len(g.hands[1])), ("over", 0, 4))
+        self.assertEqual(g.events[-1]["kind"], "round_over")
+
+    def test_a_stack_can_go_round_a_bigger_table_and_back(self):
+        g = rigged([[H("2")], [H("2", "Spades"), H("9")], [H("2", "Clubs"), H("9", "Clubs")]], H("8"),
+                   deck=[H("9", "Clubs")] * 20)
+        g.apply(0, {"type": "play", "index": 0})
+        g.apply(1, {"type": "play", "index": 0})
+        g.apply(2, {"type": "play", "index": 0})
+        self.assertEqual((g.phase, g.turn, g.pendingDraw), ("play", 0, 6))
+        g.apply(0, {"type": "draw"})
+        self.assertEqual((g.phase, len(g.hands[0]), g.turn), ("play", 6, 1))
+
+    def test_two_seats_out_on_one_stack_the_first_to_go_out_wins(self):
+        g = rigged([[H("2")], [H("2", "Spades")], [H("5"), H("6")]], H("8"), deck=[H("9", "Clubs")] * 20)
+        g.apply(0, {"type": "play", "index": 0})
+        g.apply(1, {"type": "play", "index": 0})
+        g.apply(2, {"type": "draw"})                                 # 4 cards to seat 2; seats 0 and 1 are both empty
+        self.assertEqual((g.phase, g.winner), ("over", 0))
+
+    def test_going_out_on_an_ordinary_card_still_ends_at_once(self):
+        g = rigged([[H("5")], [H("6")]], H("8"))
+        g.apply(0, {"type": "play", "index": 0})
+        self.assertEqual((g.phase, g.winner), ("over", 0))
+
+    def test_the_pending_out_seat_survives_a_save(self):
+        J = ["Joker", "none"]
+        g = rigged([[J], [H("3"), H("4")]], H("8"), deck=[H("9", "Clubs")] * 20)
+        g.apply(0, {"type": "play", "index": 0})
+        h = Game.from_dict(json.loads(json.dumps(g.to_dict())))
+        h.apply(1, {"type": "draw"})
+        self.assertEqual((h.phase, h.winner), ("over", 0))
+
     def test_voluntary_draw_ends_turn(self):
         g = rigged([[H("5"), H("6")], [H("7")]], H("8"))
         g.apply(0, {"type": "draw"})

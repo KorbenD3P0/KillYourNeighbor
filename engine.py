@@ -161,6 +161,8 @@ def describe_event(event, name, viewer=None, fmt=cardText):
         return text
     if kind == "reshuffle":
         return "The deck is empty! Shuffling the played cards back in..."
+    if kind == "out_pending":
+        return f"{who} is out of cards, but the penalty is still owed: if it comes back to them, they're back in the game!"
     if kind == "round_over":
         return f"ROUND OVER! {who} ran out of cards."
     if kind == "stalemate":
@@ -193,6 +195,7 @@ class Game:
         self.events = []             # full history; use view_events() to read it
         self._advanceAfterSuit = True
         self._stalled = 0            # consecutive turns where nothing could be drawn
+        self._out = []               # seats that played their last card as a 2 or Joker, while its penalty is still unsettled
         self._init_knock()
 
         if startEffects in (True, "y", "Y"):
@@ -233,6 +236,8 @@ class Game:
         elif kind == "draw":
             self._actionTaken(seat)
             drawn = self._doDraw(seat)
+            if self._finishIfOut():
+                return self.events[mark:]
             self._nextTurn(0)
             self._noteDraw(drawn)
         elif kind == "play":
@@ -355,7 +360,7 @@ class Game:
             "currentSuit": self.currentSuit, "turn": self.turn, "direction": self.direction,
             "pendingDraw": self.pendingDraw, "penaltyFace": self.penaltyFace,
             "phase": self.phase, "winner": self.winner, "events": self.events,
-            "advanceAfterSuit": self._advanceAfterSuit, "stalled": self._stalled,
+            "advanceAfterSuit": self._advanceAfterSuit, "stalled": self._stalled, "out": list(self._out),
             "knocked": list(self.knocked), "watch": self.watch, "caught": list(self.caught),
             "drawOnly": list(self.drawOnly), "badKnocks": list(self.badKnocks),
             "badCalls": list(self.badCalls),
@@ -377,6 +382,7 @@ class Game:
         g._advanceAfterSuit, g._stalled = data["advanceAfterSuit"], data["stalled"]
         if g.phase not in ("play", "choose_suit", "over") or not g.pile or not 0 <= g.turn < g.seatCount:
             raise ValueError("damaged game")
+        g._out = [x for x in data.get("out", []) if isinstance(x, int) and 0 <= x < len(g.hands)]
         g._init_knock()                  # games saved before the knock rule simply start with none pending
         n = g.seatCount
         for key, attr in (("knocked", "knocked"), ("badKnocks", "badKnocks"), ("badCalls", "badCalls")):
@@ -459,6 +465,20 @@ class Game:
             self.drawOnly.remove(seat)
         return drawn
 
+    def _finishIfOut(self):
+        """A seat that went out on a 2 or Joker wins once the penalty is settled (nobody stacked it back) and its hand is
+        still empty. If several went out on the same stack, the first of them wins."""
+        if self.pendingDraw > 0 or not self._out:
+            return False
+        out = [s for s in self._out if not self.hands[s]]
+        if not out:
+            self._out = []
+            return False
+        self.phase = "over"
+        self.winner = out[0]
+        self._emit("round_over", seat=self.winner)
+        return True
+
     def _noteDraw(self, drawn):
         """Draws are never automatic (an automatic draw would tell the table a player had nothing playable), so a
         seat with no legal card has to ask to draw. If every seat in a row draws nothing, the round is a stalemate."""
@@ -500,6 +520,13 @@ class Game:
             self._emit("penalty", count=self.pendingDraw, face=self.penaltyFace)
 
         if len(hand) == 0:
+            if self.pendingDraw > 0:
+                # going out on a 2 or Joker is not final: the penalty can be stacked and passed back, which puts the
+                # cards back in this seat's hand. The round ends when somebody finally has to draw it (see _finishIfOut).
+                self._out.append(seat)
+                self._emit("out_pending", seat=seat)
+                self._nextTurn(0)
+                return
             self.phase = "over"
             self.winner = seat
             self._emit("round_over", seat=seat)
