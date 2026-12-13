@@ -172,6 +172,7 @@ private fun Stats(s: ProfileStats?) {
         "Games" to (s?.games?.toString() ?: "–"),
         "Won" to (s?.won?.toString() ?: "–"),
         "Lost" to (s?.lost?.toString() ?: "–"),
+        "Rounds played" to (s?.roundsPlayed?.toString() ?: "–"),
         "Rounds won" to (s?.roundsWon?.toString() ?: "–"),
         "Best winning score" to (s?.bestWinningScore?.toString() ?: "–"),
     )

@@ -129,6 +129,17 @@ class ModelsTest {
         assertTrue(m.achievements.isEmpty())
     }
 
+    @Test fun roundsPlayedIsReadWhenTheServerSendsIt() {
+        val m = ServerMessage.parse("""{"t":"profile","id":"X","name":"A","stats":{"games":0,"won":0,"lost":0,"roundsPlayed":7,"roundsWon":3,"bestWinningScore":null},"history":[]}""") as ServerMessage.Profile
+        assertEquals(7, m.stats.roundsPlayed)
+        assertEquals(3, m.stats.roundsWon)
+    }
+
+    @Test fun roundsPlayedIsUnknownFromAnOlderServer() {
+        val m = ServerMessage.parse("""{"t":"profile","id":"X","name":"A","stats":{"games":0,"won":0,"lost":0,"roundsWon":0,"bestWinningScore":null},"history":[]}""") as ServerMessage.Profile
+        assertNull(m.stats.roundsPlayed)
+    }
+
     @Test fun openedProfileHasStatsAndHistoryButNoSecret() {
         val m = ServerMessage.parse(fixture("profile_get")) as ServerMessage.Profile
         assertNull(m.secret)

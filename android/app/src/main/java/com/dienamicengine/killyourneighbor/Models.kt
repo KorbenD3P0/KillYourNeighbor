@@ -160,9 +160,9 @@ data class GameSummary(
 }
 
 /** Totals for a profile, worked out by the server from its finished matches. */
-data class ProfileStats(val games: Int, val won: Int, val lost: Int, val roundsWon: Int, val bestWinningScore: Int?) {
+data class ProfileStats(val games: Int, val won: Int, val lost: Int, val roundsWon: Int, val bestWinningScore: Int?, val roundsPlayed: Int? = null) {
     companion object {
-        fun from(o: JSONObject) = ProfileStats(o.optInt("games"), o.optInt("won"), o.optInt("lost"), o.optInt("roundsWon"), o.intOrNull("bestWinningScore"))
+        fun from(o: JSONObject) = ProfileStats(o.optInt("games"), o.optInt("won"), o.optInt("lost"), o.optInt("roundsWon"), o.intOrNull("bestWinningScore"), o.intOrNull("roundsPlayed"))
     }
 }
 
