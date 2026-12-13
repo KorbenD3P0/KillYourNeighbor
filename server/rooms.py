@@ -152,11 +152,13 @@ class Player:
 
 
 class Room:
-    def __init__(self, code, cfg, rng=None, on_empty=None, mode="live", store=None, on_result=None, notify=None):
+    def __init__(self, code, cfg, rng=None, on_empty=None, mode="live", store=None, on_result=None, notify=None, on_round=None):
         self.code = code
         self.notify = notify        # async callable(room, player): tell an away player it is their turn (slow games only)
         self._turn_seen = None      # the seat whose turn we last considered notifying for
         self.on_result = on_result  # called once with a record of the match when it ends (profile history)
+        self.on_round = on_round    # called once with a record of each finished round (profile stats), before on_result
+        self.matchId = ""           # tells one match's rounds from the next one's at the same table (a rematch restarts round 1)
         self.mode = mode            # "live" (everyone online together) | "slow" (take your time)
         self.store = store
         self.turnLimit = 0          # slow mode: hours before a CPU plays an overdue turn (0 = wait forever)
@@ -789,6 +791,8 @@ class Room:
         self.game = new_game(len(self.names), self.decks, self.startEffects, self.rng)
         self.stage = "round"
         self._sync_takeovers()
+        if self.roundNo == 0 or not self.matchId:
+            self.matchId = secrets.token_hex(6)
         self.roundNo += 1
         self.roundPoints = None
         self.losers, self.matchWinners = [], []
@@ -819,6 +823,7 @@ class Room:
             self.totals[seat] += pts
         self.wins[self.game.winner] += 1
         self.roundPoints = points
+        self._report_round(points)
         self.losers = [s for s, t in enumerate(self.totals) if t >= self.losingScore]
         if self.losers:
             low = min(self.totals)
@@ -827,6 +832,24 @@ class Room:
             self._report_result()
         else:
             self.stage = "round_over"
+
+    def round_record(self, points):
+        """The round that just finished as plain data for the stats store. Seats held by a person with a profile carry its id."""
+        winner = self.game.winner
+        return {
+            "code": self.code, "match": self.matchId, "round": self.roundNo, "ended": time.time(), "mode": self.mode,
+            "seats": [{"seat": s, "name": self.names[s],
+                       "profile": getattr(self.humanAt.get(s), "profile", None) if not self.isCpu[s] else None,
+                       "cpu": bool(self.isCpu[s]), "points": points[s], "won": s == winner} for s in range(len(self.names))],
+        }
+
+    def _report_round(self, points):
+        if self.on_round is None:
+            return
+        try:
+            self.on_round(self.round_record(points))
+        except Exception as e:      # recording stats must never break the game itself
+            print(f"kyn: could not record round {self.roundNo} of game {self.code}: {e}", file=sys.stderr)
 
     def result_record(self):
         """The finished match as plain data for the history store. Seats held by a person with a profile carry its id."""
@@ -1035,7 +1058,7 @@ class Room:
             "cpus": self.cpus, "startEffects": self.startEffects, "losingScore": self.losingScore,
             "decks": self.decks, "turnLimit": self.turnLimit,
             "names": self.names, "isCpu": self.isCpu, "totals": self.totals, "wins": self.wins,
-            "roundNo": self.roundNo, "roundPoints": self.roundPoints,
+            "roundNo": self.roundNo, "roundPoints": self.roundPoints, "matchId": self.matchId,
             "losers": self.losers, "matchWinners": self.matchWinners,
             "players": [{"name": p.name, "token": p.token, "host": p.host, "seat": p.seat, "muted": p.muted,
                          "profile": p.profile, "devices": p.devices}
@@ -1050,11 +1073,11 @@ class Room:
         }
 
     @classmethod
-    def from_dict(cls, data, cfg, store=None, on_empty=None, on_result=None, notify=None):
+    def from_dict(cls, data, cfg, store=None, on_empty=None, on_result=None, notify=None, on_round=None):
         """Rebuild a saved slow game. Raises ValueError/KeyError/TypeError if the data is damaged."""
         if data.get("version") != 1 or data["mode"] != "slow" or data["game"] is None:
             raise ValueError("unsupported saved game")
-        room = cls(data["code"], cfg, on_empty=on_empty, mode="slow", store=store, on_result=on_result, notify=notify)
+        room = cls(data["code"], cfg, on_empty=on_empty, mode="slow", store=store, on_result=on_result, notify=notify, on_round=on_round)
         room.stage = data["stage"]
         if room.stage not in ("round", "round_over", "match_over"):
             raise ValueError("bad stage")
@@ -1064,6 +1087,7 @@ class Room:
         room.names, room.isCpu = list(data["names"]), list(data["isCpu"])
         room.totals, room.wins = list(data["totals"]), list(data["wins"])
         room.roundNo, room.roundPoints = data["roundNo"], data["roundPoints"]
+        room.matchId = data.get("matchId") or secrets.token_hex(6)      # saves from before round stats have none
         room.losers, room.matchWinners = list(data["losers"]), list(data["matchWinners"])
         room.game = Game.from_dict(data["game"])
         n = room.game.seatCount

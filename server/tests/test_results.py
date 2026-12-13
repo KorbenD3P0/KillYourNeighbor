@@ -86,6 +86,70 @@ class SavedGames(SlowBase):
         again = self.app["rooms"][hello["code"]]
         self.assertEqual(again.players[0].profile, "ANNPROF1")
 
+    async def test_the_match_id_survives_a_server_restart_and_changes_on_a_rematch(self):
+        a, hello, st = await self.create("Ann", seats=1, cpus=2)
+        room = self.app["rooms"][hello["code"]]
+        first = room.matchId
+        self.assertTrue(first)
+        room._persist()
+        await self.stop()
+        await self.boot()
+        again = self.app["rooms"][hello["code"]]
+        self.assertEqual(again.matchId, first)
+        again.stage = "match_over"
+        again.mode = "slow"
+        await again.rematch(again.players[0])
+        self.assertNotEqual(again.matchId, first)
+        self.assertEqual(again.roundNo, 1)
+
+
+class RoundResults(Base):
+    async def test_every_finished_round_is_reported_before_the_match_result(self):
+        a, h = await self.host(name="Ann", cpus=2, losingScore=50)
+        room = self.app["rooms"][h["code"]]
+        order = []
+        rounds = []
+        room.on_round = lambda rec: (rounds.append(rec), order.append("round"))
+        room.on_result = lambda rec: order.append("match")
+        await room.bind_profile(room.players[0], "ANNPROF1")
+        await a.send(t="start")
+        await a.recv("state")
+        final = await play_match(a)
+        self.assertEqual(len(rounds), final["round"])
+        self.assertEqual([r["round"] for r in rounds], list(range(1, final["round"] + 1)))
+        self.assertEqual(order, ["round"] * final["round"] + ["match"])         # the last round comes first, then the match
+        self.assertEqual(len({r["match"] for r in rounds}), 1)
+        for r in rounds:
+            self.assertEqual([s["profile"] for s in r["seats"]], ["ANNPROF1", None, None])
+            self.assertEqual(sum(1 for s in r["seats"] if s["won"]), 1)
+            self.assertTrue(all(s["points"] >= 0 for s in r["seats"]))
+        self.assertEqual([sum(r["seats"][i]["won"] for r in rounds) for i in range(3)], final["wins"])
+        self.assertEqual([sum(r["seats"][i]["points"] for r in rounds) for i in range(3)], final["totals"])
+
+    async def test_a_failing_round_recorder_does_not_break_the_game(self):
+        a, h = await self.host(name="Ann", cpus=2, losingScore=50)
+        room = self.app["rooms"][h["code"]]
+
+        def boom(_):
+            raise RuntimeError("disk full")
+        room.on_round = boom
+        await a.send(t="start")
+        await a.recv("state")
+        self.assertEqual((await play_match(a))["stage"], "match_over")
+
+    async def test_the_real_store_gets_the_rounds(self):
+        a, h = await self.host(name="Ann", cpus=2, losingScore=50)
+        room = self.app["rooms"][h["code"]]
+        store = self.app["profiles"]
+        ann = store.create("Ann")
+        await room.bind_profile(room.players[0], ann["id"])
+        await a.send(t="start")
+        await a.recv("state")
+        final = await play_match(a)
+        s = store.stats(ann["id"])
+        self.assertEqual(s["roundsPlayed"], final["round"])
+        self.assertEqual((s["roundsWon"], s["games"]), (final["wins"][0], 1))
+
 
 if __name__ == "__main__":
     unittest.main()

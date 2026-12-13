@@ -159,7 +159,7 @@ async def _load_saved(app):
     for data in store.load_all():
         try:
             room = Room.from_dict(data, app["cfg"], store=store, on_empty=lambda r: rooms.pop(r.code, None),
-                                  on_result=_result_recorder(app), notify=_turn_notifier(app))
+                                  on_result=_result_recorder(app), on_round=_round_recorder(app), notify=_turn_notifier(app))
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             print(f"kyn: could not restore saved game {data.get('code')!r}: {e}", file=sys.stderr)
             continue
@@ -241,6 +241,14 @@ def _result_recorder(app):
     def record(rec):
         if app["profiles"] is not None:
             app["profiles"].record(rec)
+    return record
+
+
+def _round_recorder(app):
+    """What a room calls when a round ends: add it to the stats of any profiles that played."""
+    def record(rec):
+        if app["profiles"] is not None:
+            app["profiles"].record_round(rec)
     return record
 
 
@@ -577,7 +585,7 @@ async def _create(app, client, data):
     app["create"].hit(client.ip)
     room = Room(code, app["cfg"], on_empty=lambda r: rooms.pop(r.code, None), mode=mode,
                 store=app["store"] if mode == "slow" else None, on_result=_result_recorder(app),
-                notify=_turn_notifier(app))
+                on_round=_round_recorder(app), notify=_turn_notifier(app))
     rooms[code] = room
     try:
         if mode == "slow":
