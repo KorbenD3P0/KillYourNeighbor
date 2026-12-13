@@ -168,5 +168,39 @@ class CircleStore(unittest.TestCase):
             self.assertNotIn(secret, text)
 
 
+class CircleRounds(unittest.TestCase):
+    def setUp(self):
+        self.t = 1000.0
+        self.p = Profiles(":memory:", now=lambda: self.t)
+        self.c = Circles(self.p)
+        self.ann, self.bo, self.cy = (self.p.create(n)["id"] for n in ("Ann", "Bo", "Cy"))
+        self.cid = self.c.create(self.ann, "House")
+        code = self.c.mine(self.ann)[0]["code"]
+        self.c.join(self.bo, code)
+
+    def rows(self):
+        return {r["name"]: r for r in self.c.board(self.ann, self.cid)["board"]}
+
+    def test_the_board_moves_after_a_round_with_no_finished_match(self):
+        self.p.record_round({"code": "T1", "match": "m", "round": 1, "mode": "live", "seats": [
+            {"seat": 0, "name": "Ann", "profile": self.ann, "cpu": False, "points": 0, "won": True},
+            {"seat": 1, "name": "Bo", "profile": self.bo, "cpu": False, "points": 9, "won": False}]})
+        r = self.rows()
+        self.assertEqual((r["Ann"]["roundsWon"], r["Bo"]["roundsWon"], r["Ann"]["games"]), (1, 0, 0))
+        board = self.c.board(self.ann, self.cid)["board"]
+        self.assertEqual([x["name"] for x in board], ["Ann", "Bo"])      # more rounds won ranks first even with no match wins
+        self.assertEqual([x["rank"] for x in board], [1, 2])
+
+    def test_a_round_played_alone_or_with_outsiders_does_not_count(self):
+        self.p.record_round({"code": "T2", "match": "m", "round": 1, "mode": "live", "seats": [
+            {"seat": 0, "name": "Ann", "profile": self.ann, "cpu": False, "points": 0, "won": True},
+            {"seat": 1, "name": "Cy", "profile": self.cy, "cpu": False, "points": 9, "won": False}]})
+        self.p.record_round({"code": "T3", "match": "m", "round": 1, "mode": "live", "seats": [
+            {"seat": 0, "name": "Bo", "profile": self.bo, "cpu": False, "points": 0, "won": True},
+            {"seat": 1, "name": "CPU 1", "profile": None, "cpu": True, "points": 9, "won": False}]})
+        r = self.rows()
+        self.assertEqual((r["Ann"]["roundsWon"], r["Bo"]["roundsWon"]), (0, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

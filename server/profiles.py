@@ -30,6 +30,11 @@ CREATE TABLE IF NOT EXISTS game_players (
     profile_id TEXT, cpu INTEGER NOT NULL, total INTEGER NOT NULL, wins INTEGER NOT NULL, won INTEGER NOT NULL,
     PRIMARY KEY (game_id, seat));
 CREATE INDEX IF NOT EXISTS game_players_profile ON game_players(profile_id);
+CREATE TABLE IF NOT EXISTS round_players (
+    code TEXT NOT NULL, match TEXT NOT NULL, round INTEGER NOT NULL, ended REAL NOT NULL, mode TEXT NOT NULL,
+    seat INTEGER NOT NULL, name TEXT NOT NULL, profile_id TEXT, cpu INTEGER NOT NULL, points INTEGER NOT NULL, won INTEGER NOT NULL,
+    PRIMARY KEY (code, match, round, seat));
+CREATE INDEX IF NOT EXISTS round_players_profile ON round_players(profile_id);
 """
 
 
@@ -107,6 +112,7 @@ class Profiles:
             hook(pid)
         with self.db:
             self.db.execute("UPDATE game_players SET profile_id = NULL, name = 'Player' WHERE profile_id = ?", (pid,))
+            self.db.execute("UPDATE round_players SET profile_id = NULL, name = 'Player' WHERE profile_id = ?", (pid,))
             self.db.execute("DELETE FROM profiles WHERE id = ?", (pid,))
 
     # ------------------------------------------------------------ results
@@ -127,12 +133,36 @@ class Profiles:
                  for s in rec["seats"]])
         return gid
 
+    def record_round(self, rec):
+        """Save one finished round, so stats move after every round and not only when a whole match ends. Only rounds
+        with at least one profile in them are kept; the same round is never saved twice.
+        rec: {code, match, round, ended?, mode, seats: [{seat, name, profile, cpu, points, won}]}"""
+        if not any(s.get("profile") for s in rec["seats"]):
+            return False
+        with self.db:
+            self.db.executemany(
+                "INSERT OR IGNORE INTO round_players (code, match, round, ended, mode, seat, name, profile_id, cpu, points, won) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                [(rec["code"], rec["match"], rec["round"], rec.get("ended", self.now()), rec["mode"], s["seat"], s["name"],
+                  s.get("profile"), int(bool(s["cpu"])), s["points"], int(bool(s["won"]))) for s in rec["seats"]])
+        return True
+
+    def _round_counts(self, pid):
+        """(rounds played, rounds won) from the round-by-round records."""
+        played, won = self.db.execute(
+            "SELECT COUNT(*), COALESCE(SUM(won),0) FROM round_players WHERE profile_id = ?", (pid,)).fetchone()
+        return played, won
+
     def stats(self, pid):
         row = self.db.execute(
-            "SELECT COUNT(*), COALESCE(SUM(won),0), COALESCE(SUM(wins),0), MIN(CASE WHEN won=1 THEN total END) "
-            "FROM game_players WHERE profile_id = ?", (pid,)).fetchone()
-        games, won, rounds_won, best = row
-        return {"games": games, "won": won, "lost": games - won, "roundsWon": rounds_won, "bestWinningScore": best}
+            "SELECT COUNT(*), COALESCE(SUM(won),0), COALESCE(SUM(wins),0), COALESCE(SUM(rounds),0), "
+            "MIN(CASE WHEN won=1 THEN total END) FROM game_players gp JOIN games g ON g.id = gp.game_id "
+            "WHERE gp.profile_id = ?", (pid,)).fetchone()
+        games, won, match_rounds_won, match_rounds, best = row
+        played, rounds_won = self._round_counts(pid)
+        # matches saved before round-by-round records existed only know their round wins, so never report fewer than those
+        return {"games": games, "won": won, "lost": games - won, "roundsWon": max(rounds_won, match_rounds_won),
+                "roundsPlayed": max(played, match_rounds), "bestWinningScore": best}
 
     def achievements(self, pid):
         """This profile's achievements, worked out from its finished matches (see achievements.py)."""
@@ -143,7 +173,9 @@ class Profiles:
             "FROM games g JOIN game_players me ON me.game_id = g.id AND me.profile_id = ? ORDER BY g.id", (pid,)).fetchall()
         return achievements.compute([
             {"ended": e, "mode": mode, "rounds": r, "won": bool(w), "wins": wins, "players": n, "people": h}
-            for e, mode, r, w, wins, n, h in rows])
+            for e, mode, r, w, wins, n, h in rows],
+            round_wins=[t for (t,) in self.db.execute(
+                "SELECT ended FROM round_players WHERE profile_id = ? AND won = 1 ORDER BY ended, round", (pid,))])
 
     def history(self, pid, limit=HISTORY_DEFAULT, before=None):
         """This profile's finished matches, newest first. `before` (a game id from an earlier page) pages backwards."""

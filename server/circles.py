@@ -151,14 +151,26 @@ class Circles:
             "AND gp.game_id IN (SELECT gp2.game_id FROM game_players gp2 JOIN circle_members cm ON cm.profile_id = gp2.profile_id "
             "WHERE cm.circle_id = ? GROUP BY gp2.game_id HAVING COUNT(*) >= 2) GROUP BY gp.profile_id", (cid, cid)).fetchall()
         stats = {r[0]: r for r in rows}
+        # rounds are counted as they finish, so the board moves before any match ends; like matches, only rounds with 2+
+        # members at the table count
+        round_rows = self.db.execute(
+            "SELECT rp.profile_id, SUM(rp.won) FROM round_players rp "
+            "WHERE rp.profile_id IN (SELECT profile_id FROM circle_members WHERE circle_id = ?) "
+            "AND EXISTS (SELECT 1 FROM round_players r2 JOIN circle_members cm ON cm.profile_id = r2.profile_id "
+            "WHERE cm.circle_id = ? AND r2.code = rp.code AND r2.match = rp.match AND r2.round = rp.round "
+            "AND r2.seat != rp.seat) GROUP BY rp.profile_id", (cid, cid)).fetchall()
+        round_wins = dict(round_rows)
         board = []
         for mid, mname in members:
             _, games, won, rounds, best = stats.get(mid, (mid, 0, 0, 0, None))
+            rounds = max(rounds or 0, round_wins.get(mid) or 0)
             board.append({"id": mid, "name": mname, "you": mid == pid, "owner": mid == owner, "games": games, "won": won or 0,
                           "lost": games - (won or 0), "roundsWon": rounds or 0, "bestWinningScore": best})
-        # most wins first; with equal wins the better record (fewer games), then the name, so the order is stable
-        board.sort(key=lambda r: (-r["won"], r["games"], r["name"].lower(), r["id"]))
+        # most match wins first, then most round wins; with those equal the better record (fewer games), then the name,
+        # so the order is stable
+        board.sort(key=lambda r: (-r["won"], -r["roundsWon"], r["games"], r["name"].lower(), r["id"]))
+        key = lambda r: (r["won"], r["roundsWon"], r["games"])
         for i, r in enumerate(board):
-            tie = i > 0 and (r["won"], r["games"]) == (board[i - 1]["won"], board[i - 1]["games"])
+            tie = i > 0 and key(r) == key(board[i - 1])
             r["rank"] = board[i - 1]["rank"] if tie else i + 1
         return {"id": cid, "name": name, "code": code, "owner": owner == pid, "board": board}

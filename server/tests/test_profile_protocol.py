@@ -24,7 +24,7 @@ class ProfileProtocol(Base):
         b = await self.bot()
         m = await self.make(b)
         self.assertEqual((m["name"], m["stats"]["games"], m["history"]), ("Ann", 0, []))
-        self.assertEqual(len(m["achievements"]), 10)
+        self.assertEqual(len(m["achievements"]), 11)
         self.assertFalse(any(a["done"] for a in m["achievements"]))
         self.assertEqual(len(m["id"]), 8)
         again = await self.ask(b, t="profile_get", id=m["id"], secret=m["secret"])
