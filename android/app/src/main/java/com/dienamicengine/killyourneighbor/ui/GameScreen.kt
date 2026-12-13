@@ -343,7 +343,7 @@ private fun Rules(s: GameState) {
         TextButton({ open = !open }) { Text(if (open) "Hide rules" else "Show rules") }
         if (open) Panel {
             listOf(
-                "Play a card that matches the suit in play or the top card’s face. If you can’t (or don’t want to), draw and your turn ends. First to empty their hand wins the round.",
+                "Play a card that matches the suit in play or the top card’s face. If you can’t (or don’t want to), draw and your turn ends. First to empty their hand wins the round, but if your last card is a 2 or Joker you are not out until its penalty is settled: if someone stacks it back onto you, you draw it and play on.",
                 "2: next player draws 2, unless they stack another 2 (penalties add up).",
                 "4: skips the next player.",
                 "King: reverses the direction of play (with only two players it skips the other player, like a 4).",
