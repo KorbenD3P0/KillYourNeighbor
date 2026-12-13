@@ -220,10 +220,12 @@ private fun TableCenter(s: GameState) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SuitPicker(s: GameState, vm: GameViewModel) {
     Panel("Choose the new suit") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // a plain Row cannot wrap: on a narrow phone the fourth button (Spades) was squeezed to a sliver
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             s.view.legalSuits.forEach { suit ->
                 Button({ vm.chooseSuit(suit) }) { Text("${PlayCard("", suit).suitSymbol} $suit") }
             }
