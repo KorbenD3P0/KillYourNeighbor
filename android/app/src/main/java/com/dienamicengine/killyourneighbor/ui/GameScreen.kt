@@ -344,7 +344,7 @@ private fun Rules(s: GameState) {
                 "Play a card that matches the suit in play or the top card’s face. If you can’t (or don’t want to), draw and your turn ends. First to empty their hand wins the round.",
                 "2: next player draws 2, unless they stack another 2 (penalties add up).",
                 "4: skips the next player.",
-                "King: reverses the direction of play.",
+                "King: reverses the direction of play (with only two players it skips the other player, like a 4).",
                 "Jack: goes on anything; you choose the new suit.",
                 "Joker: goes on anything; next player draws 5, unless they stack a Joker.",
                 "Knock: when you play down to 1 card, press Knock before the next player plays or draws. If someone reaches 1 card and doesn’t knock, press “Did not knock” on their name before they take their next turn. A successful call-out means their next turn is draw-only. Calling out someone who did knock, or knocking with more than 1 card, is free the first time in a round and costs you a penalty card each time after that.",
