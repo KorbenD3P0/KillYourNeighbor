@@ -198,8 +198,6 @@ class Game:
         if startEffects in (True, "y", "Y"):
             self._applyStartEffects(startingCard)
         self._emit("start", card=startingCard, front=True)
-        if self.phase == "play":
-            self._settle()
 
     def _init_knock(self):
         n = self.seatCount
@@ -232,12 +230,11 @@ class Game:
             if self._advanceAfterSuit:
                 self._nextTurn(0)
             self._advanceAfterSuit = True
-            self._settle()
         elif kind == "draw":
             self._actionTaken(seat)
-            self._doDraw(seat)
+            drawn = self._doDraw(seat)
             self._nextTurn(0)
-            self._settle()
+            self._noteDraw(drawn)
         elif kind == "play":
             if seat in self.drawOnly:
                 raise IllegalAction("You were called out for not knocking: this turn you can only draw.")
@@ -280,7 +277,6 @@ class Game:
                 self.watch = None
             self.drawOnly.append(target)
             self._emit("callout", seat=caller, target=target, ok=True)
-            self._settle()               # if it is already their turn, they draw right now
         else:
             self.badCalls[caller] += 1
             self._emit("callout", seat=caller, target=target, ok=False, free=self.badCalls[caller] <= 1)
@@ -463,20 +459,12 @@ class Game:
             self.drawOnly.remove(seat)
         return drawn
 
-    def _settle(self):
-        """A seat with no legal card must draw; keep going until someone can actually act."""
-        while self.phase == "play":
-            top = self.pile[-1]
-            if self.turn not in self.drawOnly and \
-                    hasLegalCard(self.hands[self.turn], top, self.currentSuit, self.penaltyFace):
-                return
-            self._actionTaken(self.turn)
-            drawn = self._doDraw(self.turn, forced=True)
-            self._nextTurn(0)
-            self._stalled = self._stalled + 1 if len(drawn) == 0 else 0
-            if self._stalled >= self.seatCount:
-                self._stalemate()
-                return
+    def _noteDraw(self, drawn):
+        """Draws are never automatic (an automatic draw would tell the table a player had nothing playable), so a
+        seat with no legal card has to ask to draw. If every seat in a row draws nothing, the round is a stalemate."""
+        self._stalled = self._stalled + 1 if len(drawn) == 0 else 0
+        if self._stalled >= self.seatCount:
+            self._stalemate()
 
     def _stalemate(self):
         scores = [scoreHand(h) for h in self.hands]
@@ -533,4 +521,3 @@ class Game:
             self._advanceAfterSuit = True
             return
         self._nextTurn(skip)
-        self._settle()

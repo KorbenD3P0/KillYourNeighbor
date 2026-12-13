@@ -16,8 +16,6 @@ def rigged(hands, top, deck=None, effects=False, turn=0, seed=1):
     deck = [list(c) for c in (deck if deck is not None else [["9", "Clubs"]] * 10)]
     g = Game([[list(c) for c in h] for h in hands], deck, list(top), effects, random.Random(seed))
     g.turn = turn
-    if g.phase == "play":
-        g._settle()
     return g
 
 
@@ -54,7 +52,9 @@ class Rules(unittest.TestCase):
         g.apply(0, {"type": "play", "index": 0})
         self.assertEqual((g.pendingDraw, g.penaltyFace, g.turn), (2, "2", 1))
         g.apply(1, {"type": "play", "index": 0})          # stack -> 4 owed
-        # seat 2 has no 2 -> forced to draw 4, then turn moves on
+        # seat 2 has no 2: nothing happens by itself, they must press draw (4 owed), then the turn moves on
+        self.assertEqual(len(g.hands[2]), 2)
+        g.apply(2, {"type": "draw"})
         self.assertEqual(len(g.hands[2]), 2 + 4)
         self.assertEqual([e["count"] for e in g.events if e["kind"] == "draw"][0], 4)
         self.assertEqual((g.pendingDraw, g.penaltyFace), (0, ""))
@@ -64,6 +64,7 @@ class Rules(unittest.TestCase):
                    H("8"))
         g.apply(0, {"type": "play", "index": 0})
         g.apply(1, {"type": "play", "index": 0})
+        g.apply(2, {"type": "draw"})
         self.assertEqual(len(g.hands[2]), 2 + 10)       # seat 2 has no Joker: draws 5 + 5
 
     def test_four_skips(self):
@@ -104,8 +105,14 @@ class Rules(unittest.TestCase):
         g.apply(0, {"type": "draw"})
         self.assertEqual((len(g.hands[0]), g.turn), (3, 1))
 
-    def test_no_legal_card_draws_automatically(self):
+    def test_no_legal_card_never_draws_automatically(self):
+        # an automatic draw would tell the table the player had nothing playable, so the player has to ask
         g = rigged([[H("5")], [["7", "Spades"]]], H("8"), turn=1)
+        self.assertEqual(len(g.hands[1]), 1)
+        self.assertEqual(g.turn, 1)
+        self.assertEqual(g.view(1)["legal"], [])
+        self.assertEqual([e for e in g.events if e["kind"] == "draw"], [])
+        g.apply(1, {"type": "draw"})
         self.assertEqual(len(g.hands[1]), 2)
         self.assertEqual(g.turn, 0)
 
@@ -121,8 +128,10 @@ class Rules(unittest.TestCase):
         g = Game([[H("2")], [H("2", "Spades")]], [H("9")] * 10, ["2", "Clubs"], True, random.Random(1))
         self.assertEqual((g.pendingDraw, g.penaltyFace), (2, "2"))      # someone can stack, so it stays owed
         g = Game([[H("5")], [H("6")]], [H("9")] * 10, ["2", "Clubs"], True, random.Random(1))
-        first = [e for e in g.events if e["kind"] == "draw"][0]         # nobody can stack: first seat draws 2
-        self.assertEqual((first["count"], first["forced"]), (2, True))
+        self.assertEqual((g.pendingDraw, g.turn), (2, g.turn))          # nobody can stack: first seat must press draw
+        g.apply(g.turn, {"type": "draw"})
+        first = [e for e in g.events if e["kind"] == "draw"][0]
+        self.assertEqual(first["count"], 2)
         g = Game([[["Joker", "none"]], [["Joker", "none"]]], [H("9")] * 10, ["Joker", "none"], True, random.Random(1))
         self.assertEqual((g.pendingDraw, g.penaltyFace), (5, "Joker"))
         g = Game([[H("5")]] * 3, [H("9")] * 10, ["K", "Clubs"], True, random.Random(1))
@@ -143,6 +152,9 @@ class Rules(unittest.TestCase):
 
     def test_stalemate_ends_round(self):
         g = Game([[["7", "Spades"]], [["8", "Spades"]]], [], ["9", "Hearts"], False, random.Random(1))
+        g.apply(0, {"type": "draw"})                  # nobody can play and the deck is empty: each seat draws nothing
+        self.assertEqual(g.phase, "play")
+        g.apply(1, {"type": "draw"})
         self.assertEqual(g.phase, "over")
         self.assertEqual(g.winner, 0)
 
@@ -186,6 +198,7 @@ class Privacy(unittest.TestCase):
 
     def test_forced_draw_also_redacted(self):
         g = rigged([[H("5")], [["7", "Spades"]]], H("8"), turn=1)
+        g.apply(1, {"type": "draw"})
         for viewer in (0, None):
             ev = [e for e in g.view_events(viewer) if e["kind"] == "draw"]
             self.assertTrue(ev and all("cards" not in e for e in ev))
@@ -259,7 +272,9 @@ class Knocking(unittest.TestCase):
         self.assertEqual([e["kind"] for e in events][:1], ["callout"])
         self.assertTrue(events[0]["ok"])
         self.assertEqual(g.badCalls[1], 0)                 # the caller is not penalised
-        self.assertEqual(len(g.hands[0]), 2)               # they were forced to draw at once
+        self.assertEqual(g.turn, 0)                        # still their turn: they must press draw themselves
+        g.apply(0, {"type": "draw"})
+        self.assertEqual(len(g.hands[0]), 2)
         self.assertEqual(g.turn, 1)
         self.assertEqual(g.drawOnly, [])
 
@@ -294,7 +309,11 @@ class Knocking(unittest.TestCase):
         self.assertEqual(g.drawOnly, [0])
         self.assertEqual(g.view(None)["calledOut"], [0])
         g.apply(2, {"type": "play", "index": 0})
-        # seat 0's turn: they draw automatically, never play
+        # seat 0's turn: they can only draw (by pressing draw), never play
+        self.assertEqual(g.view(0)["legal"], [])
+        with self.assertRaises(IllegalAction):
+            g.apply(0, {"type": "play", "index": 0})
+        g.apply(0, {"type": "draw"})
         self.assertEqual(len(g.hands[0]), 2)
         self.assertEqual(g.drawOnly, [])
 
@@ -370,7 +389,8 @@ class Knocking(unittest.TestCase):
         g = rigged([[H("5"), H("6")], [H("K", "Clubs"), H("3", "Clubs")], [H("8"), H("10")]], H("7"),
                    deck=[H("A", "Clubs")] * 6)
         g.apply(0, {"type": "play", "index": 0})
-        self.assertEqual(g.caught, [0])      # seat 1 had nothing playable, so its forced draw was the next action
+        g.apply(1, {"type": "draw"})         # seat 1 had nothing playable and drew: that draw is the next action
+        self.assertEqual(g.caught, [0])
 
     def test_view_gives_no_hint_who_is_caught(self):
         g = knock_game()

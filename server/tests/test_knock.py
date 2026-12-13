@@ -19,7 +19,6 @@ H = lambda f, s="Hearts": [f, s]
 def rig(hands, top, turn=0):
     g = Game([[list(c) for c in h] for h in hands], [["9", "Clubs"]] * 12, list(top), False, random.Random(1))
     g.turn = turn
-    g._settle()
     return g
 
 
@@ -54,7 +53,9 @@ class OverTheWire(SlowBase):
         await self.act(cy, type="callout", target=0)               # Cy was watching
         self.assertEqual(room.game.drawOnly, [0])
         await self.act(cy, type="play", index=0)
-        self.assertEqual(len(room.game.hands[0]), 2)               # the host's turn came and was a forced draw
+        self.assertEqual(len(room.game.hands[0]), 1)               # the host's turn came: nothing is drawn for them
+        await self.act(host, type="draw")                          # they have to press draw themselves
+        self.assertEqual(len(room.game.hands[0]), 2)
         self.assertEqual(room.game.turn, 1)
         self.assertTrue(any("Cy calls out Me" in raw for raw in cy.raw))
         self.assertEqual(len(room.game.hands[2]), 2)               # (played one card) the caller was not penalised
