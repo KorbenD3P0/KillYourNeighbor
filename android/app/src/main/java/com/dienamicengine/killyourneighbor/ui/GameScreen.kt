@@ -306,10 +306,13 @@ private fun TakeoverPanel(s: GameState, vm: GameViewModel) {
         s.takeovers.forEach { (seat, key) ->
             Column {
                 Text("${s.names[seat]} · ${s.totals[seat]} pts · ${s.wins[seat]} ${if (s.wins[seat] == 1) "win" else "wins"}", fontWeight = FontWeight.SemiBold)
+                var qr by remember { mutableStateOf(false) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button({ shareText(ctx, "Take over a seat in my Kill Your Neighbor game: " + vm.inviteLink(s.code, key), "Replace a CPU") }) { Text("Share link") }
+                    OutlinedButton({ qr = true }) { Text("QR code") }
                     OutlinedButton({ vm.renewTakeover(seat) }) { Text("New link") }
                 }
+                if (qr) QrDialog("Take over ${s.names[seat]}’s seat", vm.inviteLink(s.code, key)) { qr = false }
             }
         }
     }
