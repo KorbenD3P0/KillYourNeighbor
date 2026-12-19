@@ -41,8 +41,21 @@ fun TransferScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifier
         Text("Move from another device", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold)
         Text("Bring your profile and the games you are in from the website (or another phone) with a one-time code.", style = MaterialTheme.typography.bodyLarge)
 
+        Panel("Step by step") {
+            Text("Moving always has two sides: the old device makes a code and the new device types it in. Keep both in front of you and finish within ${t.minutes} minutes.",
+                style = MaterialTheme.typography.bodyMedium)
+            Text("To this phone from a browser or another phone", fontWeight = FontWeight.Bold)
+            Text("1. On the old device, open Kill Your Neighbor and go to My games, then “Move to another device”, then “Make a transfer code”.\n" +
+                "2. Type that code in the box under “Receive here” below (or scan the square with this phone’s camera and tap the link).\n" +
+                "3. Press “Move here”. Your profile and games appear under My games.", style = MaterialTheme.typography.bodyMedium)
+            Text("From this phone to an iPhone, iPad or another browser", fontWeight = FontWeight.Bold)
+            Text("1. Under “Send from this phone” below, press “Make a transfer code”.\n" +
+                "2. On the other device, open play.dienamic-engine.com, choose “Move to another device” and type the code into “Receive here”. On an iPhone, do this inside the Home Screen icon if you added one, because it keeps its own separate saved games.\n" +
+                "3. Press “Move here” there. This phone keeps working too.", style = MaterialTheme.typography.bodyMedium)
+        }
+
         Panel("Receive here") {
-            Text("On the website, open Kill Your Neighbor, choose “Move to the app or another device”, then “Make a transfer code”, and type it here. Or paste a personal link copied from a game (“Copy my personal link”).",
+            Text("On the other device, open Kill Your Neighbor, choose “Move to another device”, then “Make a transfer code”, and type it here. Or paste a personal link copied from a game (“Copy my personal link”).",
                 style = MaterialTheme.typography.bodyMedium)
             if (t.incoming != null) {
                 Text(if (ui.profile != null) "Press Move here to bring your games over. This replaces the profile on this phone (${ui.profile.name})."
