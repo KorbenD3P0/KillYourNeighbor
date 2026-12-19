@@ -22,8 +22,8 @@ android {
         applicationId = "com.dienamicengine.kyn"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
         // For testing only: ./gradlew -PkynWs=ws://10.0.2.2:8799/ws points the app at a server on the dev machine (the emulator's
         // name for it). Without the property the app always uses the live server, and cleartext traffic stays off.
         val wsOverride = (project.findProperty("kynWs") as String?)?.takeIf { it.isNotBlank() }
