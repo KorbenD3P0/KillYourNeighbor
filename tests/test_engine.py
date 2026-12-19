@@ -67,6 +67,31 @@ class Rules(unittest.TestCase):
         g.apply(2, {"type": "draw"})
         self.assertEqual(len(g.hands[2]), 2 + 10)       # seat 2 has no Joker: draws 5 + 5
 
+    def test_face_match_still_works_under_jokers(self):
+        # last legal card is the 8 of Hearts; the Jokers on top must not hide its face
+        for jokers in (1, 2):
+            hands = [[["Joker", "none"]] * jokers + [H("9")], [["Joker", "none"]] * jokers + [H("3")],
+                     [H("8", "Spades"), H("5", "Clubs"), H("6", "Clubs")]]
+            g = rigged(hands, H("8"))
+            g.apply(0, {"type": "play", "index": 0})
+            if jokers == 2:
+                g.apply(1, {"type": "play", "index": 0})
+            g.apply(2 if jokers == 2 else 1, {"type": "draw"})   # settle the penalty
+            self.assertEqual((g.currentFace, g.currentSuit), ("8", "Hearts"))
+            g.turn = 2
+            g.penaltyFace, g.pendingDraw = "", 0
+            self.assertIn(0, g.view(2)["legal"])             # 8 of Spades: same face, different suit
+            self.assertNotIn(1, g.view(2)["legal"])          # 5 of Clubs matches nothing
+            g.apply(2, {"type": "play", "index": 0})
+            self.assertEqual((g.currentFace, g.currentSuit), ("8", "Spades"))
+
+    def test_old_saved_game_gets_face_from_pile(self):
+        g = rigged([[H("9")], [H("3")]], H("8"))
+        g.pile.append(["Joker", "none"])
+        d = g.to_dict()
+        del d["currentFace"]
+        self.assertEqual(Game.from_dict(d).currentFace, "8")
+
     def test_four_skips(self):
         g = rigged([[H("4"), H("9")], [H("5")], [H("6")]], H("8"))
         g.apply(0, {"type": "play", "index": 0})
@@ -222,7 +247,7 @@ class Rules(unittest.TestCase):
 
 
 class Privacy(unittest.TestCase):
-    VIEW_KEYS = {"seat", "phase", "turn", "direction", "top", "currentSuit", "pendingDraw", "penaltyFace",
+    VIEW_KEYS = {"seat", "phase", "turn", "direction", "top", "currentSuit", "currentFace", "pendingDraw", "penaltyFace",
                  "handCounts", "deckCount", "winner", "hand", "legal", "legalSuits", "calledOut", "knocked"}
 
     def test_view_contains_only_own_hand(self):

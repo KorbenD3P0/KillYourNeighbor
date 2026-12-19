@@ -37,26 +37,27 @@ class IllegalAction(ValueError):
 
 # ---------------------------------------------------------------- card rules
 
-def isLegal(card, top, currentSuit, penaltyFace):
+def isLegal(card, currentFace, currentSuit, penaltyFace):
+    # currentFace/currentSuit are those of the last non-Joker card played; Jokers don't change them
     if currentSuit == "none":
         # a game that starts on a Joker has no suit in play
         return True
     if card[0] == "J" or card[0] == "Joker":
         return True
-    if card[1] == currentSuit or card[0] == top[0]:
+    if card[1] == currentSuit or card[0] == currentFace:
         return True
     return False
 
 
-def canPlay(card, top, currentSuit, penaltyFace):
+def canPlay(card, currentFace, currentSuit, penaltyFace):
     if penaltyFace != "":
         return card[0] == penaltyFace  # under a penalty only a matching 2 or Joker may be played
-    return isLegal(card, top, currentSuit, penaltyFace)
+    return isLegal(card, currentFace, currentSuit, penaltyFace)
 
 
-def hasLegalCard(hand, top, currentSuit, penaltyFace):
+def hasLegalCard(hand, currentFace, currentSuit, penaltyFace):
     for card in hand:
-        if canPlay(card, top, currentSuit, penaltyFace):
+        if canPlay(card, currentFace, currentSuit, penaltyFace):
             return True
     return False
 
@@ -186,6 +187,7 @@ class Game:
         self.seatCount = len(hands)
         self.pile = [startingCard]
         self.currentSuit = startingCard[1]
+        self.currentFace = startingCard[0]   # face of the last non-Joker card played (a Joker keeps it)
         self.turn = self.rng.randrange(self.seatCount)
         self.direction = 1
         self.pendingDraw = 0
@@ -328,6 +330,7 @@ class Game:
             "direction": self.direction,
             "top": list(top),
             "currentSuit": self.currentSuit,
+            "currentFace": self.currentFace,
             "pendingDraw": self.pendingDraw,
             "penaltyFace": self.penaltyFace,
             "handCounts": [len(h) for h in self.hands],
@@ -342,7 +345,7 @@ class Game:
             v["hand"] = [list(c) for c in hand]
             if seat == self.turn and self.phase == "play" and seat not in self.drawOnly:
                 v["legal"] = [i for i, c in enumerate(hand)
-                              if canPlay(c, top, self.currentSuit, self.penaltyFace)]
+                              if canPlay(c, self.currentFace, self.currentSuit, self.penaltyFace)]
             elif seat == self.turn and self.phase == "play":
                 v["legal"] = []
             if seat == self.turn and self.phase == "choose_suit":
@@ -357,7 +360,7 @@ class Game:
             "hands": [[list(c) for c in h] for h in self.hands],
             "deck": [list(c) for c in self.deck],
             "pile": [list(c) for c in self.pile],
-            "currentSuit": self.currentSuit, "turn": self.turn, "direction": self.direction,
+            "currentSuit": self.currentSuit, "currentFace": self.currentFace, "turn": self.turn, "direction": self.direction,
             "pendingDraw": self.pendingDraw, "penaltyFace": self.penaltyFace,
             "phase": self.phase, "winner": self.winner, "events": self.events,
             "advanceAfterSuit": self._advanceAfterSuit, "stalled": self._stalled, "out": list(self._out),
@@ -376,6 +379,8 @@ class Game:
         g.pile = [list(c) for c in data["pile"]]
         g.seatCount = len(g.hands)
         g.currentSuit, g.turn, g.direction = data["currentSuit"], data["turn"], data["direction"]
+        # games saved before this field existed: the face of the last non-Joker card on the pile
+        g.currentFace = data.get("currentFace") or next((c[0] for c in reversed(g.pile) if c[0] != "Joker"), "Joker")
         g.pendingDraw, g.penaltyFace = data["pendingDraw"], data["penaltyFace"]
         g.phase, g.winner = data["phase"], data["winner"]
         g.events = data["events"]
@@ -498,9 +503,11 @@ class Game:
             raise IllegalAction("No such card.")
         top = self.pile[-1]
         card = hand[index]
-        if not canPlay(card, top, self.currentSuit, self.penaltyFace):
+        if not canPlay(card, self.currentFace, self.currentSuit, self.penaltyFace):
             if self.penaltyFace != "":
                 raise IllegalAction(f"Only a {self.penaltyFace} can stack on a {self.penaltyFace}.")
+            if top[0] == "Joker":
+                raise IllegalAction(f"{cardText(card)} doesn't match the {self.currentFace} of {self.currentSuit} under the Joker.")
             raise IllegalAction(f"{cardText(card)} can't go on {cardText(top)}.")
 
         self._actionTaken(seat)
@@ -509,6 +516,7 @@ class Game:
         self._stalled = 0
         if card[0] != "Joker":
             self.currentSuit = card[1]
+            self.currentFace = card[0]
         if card[0] == "2":
             self.pendingDraw += 2
             self.penaltyFace = "2"
