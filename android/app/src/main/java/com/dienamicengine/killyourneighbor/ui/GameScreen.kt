@@ -128,12 +128,23 @@ private fun Header(ui: UiState, s: GameState, vm: GameViewModel, onOpenChat: () 
     }
 }
 
+/**
+ * Positions 0 until [n] (0 = first in turn order) in the order they are laid out in two columns, so the turn order
+ * reads as a loop: 1 2 / 4 3 (six players: 1 2 / 6 3 / 5 4).
+ */
+internal fun circleOrder(n: Int): List<Int> {
+    val half = n / 2
+    val left = listOf(0) + (n - 1 downTo half + 1).toList()   // 0, then back up the left column
+    val right = (1..half).toList()                           // down the right column
+    return (0 until left.size).flatMap { r -> listOfNotNull(left[r], right.getOrNull(r)) }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Seats(s: GameState, vm: GameViewModel, reactions: List<Reaction>) {
     val me = s.seat
     val n = s.names.size
-    val order = (0 until n).map { ((me ?: 0) + it) % n }
+    val order = circleOrder(n).map { ((me ?: 0) + it) % n }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 2) {
         order.forEach { seat ->
             val turn = s.playing && s.view.turn == seat

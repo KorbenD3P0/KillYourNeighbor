@@ -111,7 +111,7 @@ fun TableGameScreen(ui: UiState, vm: GameViewModel, modifier: Modifier = Modifie
 @Composable
 private fun TableSeats(s: GameState, reactions: List<Reaction>, perRow: Int) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = perRow) {
-        s.names.indices.forEach { seat ->
+        (if (perRow == 2) circleOrder(s.names.size) else s.names.indices.toList()).forEach { seat ->
             val turn = s.playing && s.view.turn == seat
             Card(
                 Modifier.weight(1f),
