@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -340,9 +341,11 @@ private fun HostTools(s: GameState, vm: GameViewModel) {
 private fun Log(lines: List<String>) {
     Text("What just happened", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
     Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.fillMaxWidth().padding(10.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+        // a box of its own that scrolls through the whole round, newest line first
+        Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(10.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite }) {
             if (lines.isEmpty()) Text("Nothing yet.", style = MaterialTheme.typography.bodySmall)
-            lines.takeLast(12).reversed().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+            lines.reversed().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }

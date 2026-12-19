@@ -40,6 +40,8 @@ CHAT_BURST, CHAT_WINDOW = 6, 10.0          # at most this many messages per play
 EMOTES = ("clap", "wince", "toast", "laugh", "angel", "fire", "zzz", "gg")     # one-tap reactions; the clients draw them
 EMOTE_BURST, EMOTE_WINDOW = 4, 8.0         # at most this many reactions per player per this many seconds
 NOT_OPEN = "No open game with that code (it may be full or already started)."
+SLOW_JOIN = ("That is a take-your-time game, so it can't be joined with the code. "
+             "Ask the host for the invitation link and open it instead.")
 BAD_INVITE = "That invitation isn't valid. It may already have been used; ask the host for a new link."
 
 
@@ -300,7 +302,9 @@ class Room:
 
     async def join(self, name, client):
         async with self.lock:
-            if self.mode == "slow" or self.stage != "lobby" or len(self.players) + self.cpus >= MAX_PLAYERS:
+            if self.mode == "slow":
+                raise RoomError(SLOW_JOIN)
+            if self.stage != "lobby" or len(self.players) + self.cpus >= MAX_PLAYERS:
                 raise RoomError(NOT_OPEN)
             player = Player(self._unique_name(clean_name(name)))
             player.host = not self.players
