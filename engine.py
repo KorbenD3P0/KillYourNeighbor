@@ -23,6 +23,8 @@ The knock rule: play down to 1 card and you must knock before the next player ac
 Miss that and you are "caught" until you act again. A call-out against a caught seat (or against a seat
 sitting on 1 card that has not knocked yet, even before the next player has acted) makes that seat's
 next turn draw-only. Nothing in view() says who is caught: noticing is the players' job.
+Being skipped (a 4, or a King at a two-seat table) while sitting on 1 card after knocking also makes that seat's
+next turn draw-only. A skipped seat that has not knocked is left to the call-out rule.
 A knock with more than 1 card, or a call-out of someone who is not caught, is free the first time in a
 round and costs the offender a penalty card each time after that.
 """
@@ -137,6 +139,8 @@ def describe_event(event, name, viewer=None, fmt=cardText):
                 f"{event['face']} or draw {event['count']}.")
     if kind == "skip":
         return "A 4 means the next player is skipped!"
+    if kind == "skip_draw":
+        return f"{who} was skipped after knocking: {who}'s next turn is draw-only."
     if kind == "reverse":
         return "A King! The direction of play reverses!"
     if kind == "suit_chosen":
@@ -209,7 +213,7 @@ class Game:
         self.knocked = [False] * n   # has this seat knocked since reaching 1 card
         self.watch = None            # seat that just reached 1 card, whose knock deadline is the next action
         self.caught = []             # seats whose deadline passed without a knock (can be called out)
-        self.drawOnly = []           # called-out seats: their next turn may only draw
+        self.drawOnly = []           # called out, or skipped after knocking: their next turn may only draw
         self.badKnocks = [0] * n     # knocks made with more than 1 card
         self.badCalls = [0] * n      # call-outs of someone who was not caught
 
@@ -244,7 +248,7 @@ class Game:
             self._noteDraw(drawn)
         elif kind == "play":
             if seat in self.drawOnly:
-                raise IllegalAction("You were called out for not knocking: this turn you can only draw.")
+                raise IllegalAction("This turn you can only draw.")
             self._doPlay(seat, action.get("index"))
         else:
             raise IllegalAction("Unknown action.")
@@ -443,6 +447,12 @@ class Game:
     def _nextTurn(self, skip):
         self.turn = (self.turn + self.direction * (1 + skip)) % self.seatCount
 
+    def _holdSkipped(self, seat):
+        """`seat` is being skipped. If it has knocked on its last card, its next turn is draw-only."""
+        if len(self.hands[seat]) == 1 and self.knocked[seat] and seat not in self.drawOnly:
+            self.drawOnly.append(seat)
+            self._emit("skip_draw", seat=seat)
+
     def _drawCards(self, seat, count):
         drawn = []
         for _ in range(count):
@@ -559,4 +569,6 @@ class Game:
             self.phase = "choose_suit"   # the turn passes once the suit is chosen
             self._advanceAfterSuit = True
             return
+        if skip:
+            self._holdSkipped((self.turn + self.direction) % self.seatCount)
         self._nextTurn(skip)

@@ -164,7 +164,7 @@ private fun Seats(s: GameState, vm: GameViewModel, reactions: List<Reaction>) {
                         if (seat in s.open) add("not joined yet")
                         else if (!s.cpu[seat] && !s.connected[seat]) add(if (s.slow) "away" else "reconnecting")
                         if (turn) add("TURN")
-                        if (s.playing && seat in s.view.calledOut) add("called out: must draw")
+                        if (s.playing && seat in s.view.calledOut) add("must draw")
                         if (s.playing && seat in s.view.knocked) add("knocked ✓")
                     }
                     if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -366,7 +366,7 @@ private fun Rules(s: GameState) {
                 "King: reverses the direction of play (with only two players it skips the other player, like a 4).",
                 "Jack: goes on anything; you choose the new suit.",
                 "Joker: goes on anything; next player draws 5, unless they stack a Joker.",
-                "Knock: when you play down to 1 card, press Knock before the next player plays or draws. If someone reaches 1 card and doesn’t knock, press “Did not knock” on their name before they take their next turn. A successful call-out means their next turn is draw-only. Calling out someone who did knock, or knocking with more than 1 card, is free the first time in a round and costs you a penalty card each time after that.",
+                "Knock: when you play down to 1 card, press Knock before the next player plays or draws. If someone reaches 1 card and doesn’t knock, press “Did not knock” on their name before they take their next turn. A successful call-out means their next turn is draw-only. If you knock and are then skipped before your next turn, that turn is draw-only too. Calling out someone who did knock, or knocking with more than 1 card, is free the first time in a round and costs you a penalty card each time after that.",
                 if (s.startEffects) "Starting card: the card turned over to start has its effect (a 2 or Joker puts the usual penalty on the first player, a 4 skips them, a King reverses play, a Jack lets the first player choose the suit)."
                 else "Starting card: the card turned over to start has no effect.",
                 "Points left in your hand: 2–9 = 5, 10/J/Q/K = 10, Ace = 40, Joker = 50. Reach ${s.losingScore} and you lose the match.",

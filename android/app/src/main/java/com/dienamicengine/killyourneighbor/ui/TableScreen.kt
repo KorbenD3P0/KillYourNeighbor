@@ -128,7 +128,7 @@ private fun TableSeats(s: GameState, reactions: List<Reaction>, perRow: Int) {
                         if (seat in s.open) add("not joined yet")
                         else if (!s.cpu[seat] && !s.connected[seat]) add(if (s.slow) "away" else "reconnecting")
                         if (turn) add("TURN")
-                        if (s.playing && seat in s.view.calledOut) add("called out: must draw")
+                        if (s.playing && seat in s.view.calledOut) add("must draw")
                         if (s.playing && seat in s.view.knocked) add("knocked ✓")
                     }
                     if (tags.isNotEmpty()) Text(tags.joinToString(" · "), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)

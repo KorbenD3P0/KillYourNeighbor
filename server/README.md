@@ -53,7 +53,8 @@ Play down to 1 card and you must knock before the next player plays or draws. A 
 until they act again; a call-out against a caught player makes that player's next turn draw-only (at once if it is
 already their turn). The state never says who is caught, so noticing is the players' job; the Knock and "Did not knock"
 buttons are always on screen. A knock with more than 1 card, or a call-out of someone who isn't caught, is free the
-first time in a round and costs the offender a penalty card each time after. CPUs knock, except for a
+first time in a round and costs the offender a penalty card each time after. A player who has knocked on their last
+card and is then skipped (a 4, or a King with two players) also has a draw-only next turn. CPUs knock, except for a
 `Config.cpu_forget` (default 20%) chance of a lapse; a lapsing CPU waits `Config.callout_window` seconds (4 s) before
 its next move so people can call it out. A CPU playing for an absent person (autopilot, host Skip, turn limit) never forgets.
 Engine: `Game.knock(seat)`, `Game.callout(caller, target)`; the state is saved with the game.

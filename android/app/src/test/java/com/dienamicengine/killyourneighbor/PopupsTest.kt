@@ -60,6 +60,12 @@ class PopupsTest {
         assertEquals(listOf(PopupKind.FREE), build(state(listOf(ev("knock", seat = 1, bad = true, free = true))), 0).map { it.kind })
     }
 
+    @Test fun skippedAfterKnocking() {
+        val p = build(state(listOf(ev("skip_draw", seat = 2))), 2)
+        assertEquals("Must draw!", p[0].title)
+        assertTrue(p[0].text.contains("Your next turn"))
+    }
+
     @Test fun callouts() {
         val busted = build(state(listOf(ev("callout", seat = 0, target = 1, ok = true))), 2)
         assertEquals(PopupKind.BUSTED, busted[0].kind)

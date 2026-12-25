@@ -80,6 +80,8 @@ object Popups {
                         add(PopupKind.SKIP, "⛔", "Skipped!", "${who(skipped)} ${verb(skipped, "lose", "loses")} a turn.", SKIP)
                     } else add(PopupKind.SKIP, "⛔", "Skipped!", "The next player loses a turn.", SKIP)
                 }
+                "skip_draw" -> if (seat != null) add(PopupKind.SKIP, "✋", "Must draw!",
+                    "${who(seat)} knocked and got skipped. ${if (seat == me) "Your" else "Their"} next turn is draw-only.", SKIP)
                 "reverse" -> add(PopupKind.REVERSE, "🔄", "Reverse!", "Play changes direction.", REVERSE)
                 "start_skip" -> if (seat != null) add(PopupKind.SKIP, "⛔", "Skipped!", "${who(seat)} ${verb(seat, "lose", "loses")} the first turn.", SKIP)
                 "start_reverse" -> add(PopupKind.REVERSE, "🔄", "Reverse!", "The starting King turns play around.", REVERSE)

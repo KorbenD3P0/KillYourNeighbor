@@ -548,6 +548,44 @@ class Knocking(unittest.TestCase):
                 self.assertEqual(total, len(build_deck(decks_needed(g.seatCount))))
 
 
+class SkippedAfterKnocking(unittest.TestCase):
+    def skip_seat_0(self, knock):
+        g = knock_game()                                   # seat 0 is at 1 card
+        if knock:
+            g.knock(0)
+        g.apply(1, {"type": "play", "index": 0})
+        g.hands[2].append(["4", g.currentSuit])
+        g.apply(2, {"type": "play", "index": len(g.hands[2]) - 1})
+        self.assertEqual(g.turn, 1)
+        return g
+
+    def test_the_next_turn_is_draw_only(self):
+        g = self.skip_seat_0(knock=True)
+        self.assertEqual(g.drawOnly, [0])
+        self.assertIn("skip_draw", [e["kind"] for e in g.events])
+        g.apply(1, {"type": "draw"})
+        g.apply(2, {"type": "draw"})
+        g.hands[0] = [["9", g.currentSuit]]                # playable, but not allowed
+        self.assertEqual(g.view(0)["legal"], [])
+        with self.assertRaises(IllegalAction):
+            g.apply(0, {"type": "play", "index": 0})
+        g.apply(0, {"type": "draw"})
+        self.assertEqual((len(g.hands[0]), g.drawOnly), (2, []))
+
+    def test_without_a_knock_it_is_left_to_the_call_out(self):
+        g = self.skip_seat_0(knock=False)
+        self.assertEqual(g.drawOnly, [])
+        g.callout(1, 0)
+        self.assertEqual(g.drawOnly, [0])
+
+    def test_a_king_at_a_two_seat_table_counts(self):
+        g = rigged([[H("5"), H("6")], [H("K"), H("3"), H("4")]], H("7"))
+        g.apply(0, {"type": "play", "index": 0})
+        g.knock(0)
+        g.apply(1, {"type": "play", "index": 0})
+        self.assertEqual((g.turn, g.drawOnly), (1, [0]))
+
+
 class SaveAndRestore(unittest.TestCase):
     """A game saved to JSON and restored must carry on exactly like the original, so a server can
     stop and start between two players' turns without changing the game."""
