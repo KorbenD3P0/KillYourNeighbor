@@ -726,7 +726,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         popupJob = viewModelScope.launch {
             while (popupQueue.isNotEmpty()) {
                 _ui.update { it.copy(popup = popupQueue.removeFirst()) }
-                delay(if (_ui.value.watching) (if (popupQueue.isEmpty()) 4200 else 2600) else if (popupQueue.isEmpty()) 3000 else 1900)
+                // long enough to read, even with more waiting; a tap moves on sooner (nobody taps a table screen)
+                delay(if (_ui.value.watching) 6000L else 8000L)
                 _ui.update { it.copy(popup = null) }
                 delay(250)
             }

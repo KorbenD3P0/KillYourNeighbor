@@ -66,6 +66,8 @@ fun PopupOverlay(popup: Popup?, onDismiss: () -> Unit, modifier: Modifier = Modi
                         Text(p.text, fontSize = (15 * k).sp, textAlign = TextAlign.Center)
                         Text(p.quip, fontSize = (14 * k).sp, fontStyle = FontStyle.Italic, textAlign = TextAlign.Center,
                             modifier = Modifier.padding(top = 4.dp))
+                        if (!big) Text("Tap to dismiss", fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f),
+                            modifier = Modifier.padding(top = 8.dp))
                     }
                 }
             }
